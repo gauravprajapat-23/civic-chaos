@@ -16,4 +16,10 @@ Work from `feature/world-002-organic-neighborhoods`. Keep `main` and the separat
 ## C. Car visuals after the first city loop is safe
 Add original body silhouettes and materials for compact, sedan and service vehicles. Keep current wheelbase, collision, turning radius, seat and camera anchors unless tested separately. Match headlamps, tail lamps, window tint and wheels to each shape, with lightweight distant detail. Verify vehicle entry, reverse, parking, collisions and NPC variety before widening the fleet.
 
-This branch checkpoint changes existing frontages and road surfaces, not map extent, cars, Play Store, or production.
+## B1 checkpoint: North Depot Quarter
+
+The first real extension is a **72 × 54 m pedestrian district**, built beyond the old north wall, with three physical buildings and two public entrances. A market arcade and an old depot are discoverable off-road points. A two-loop promenade has real supporting collision aligned with its dashed map paths. Vehicle routing stays on the original network and the map labels these destinations “on foot.” The expanded full-city overview includes the quarter; existing world-to-map contracts and 42 drivable roads are unchanged.
+
+Headless Godot 4.7.2 gate: 235 dedicated geometry/map/discovery checks; the city map, route and living-city regressions also passed in a selective checkout. Required before release: rendered walk/camera verification, an Android device pass and traffic/driving expansion. No merge or deployment.
+
+The future second district and new car-capable links are separate work, not represented as completed.

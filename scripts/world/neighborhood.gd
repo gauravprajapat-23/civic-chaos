@@ -8,6 +8,7 @@ const OrganicRoad = preload("res://scripts/world/organic_road_geometry.gd")
 const Details = preload("res://scripts/world/neighborhood_details.gd")
 const World002Layout = preload("res://scripts/world/world_002_building_layout.gd")
 const World002Facades = preload("res://scripts/world/world_002_facade_identity.gd")
+const NorthYard = preload("res://scripts/world/world_003_north_yard.gd")
 const World002Spaces = preload("res://scripts/world/world_002_public_spaces.gd")
 const World002Curves = preload("res://scripts/world/world_002_road_curves.gd")
 const NeighborhoodLink = preload("res://scripts/world/world_002_neighborhood_connector.gd")
@@ -32,6 +33,8 @@ func rebuild() -> void:
     var terrain_half: float = half + 24.0
     _block("TerrainGround", Vector3(0, -0.30, 0), Vector3(terrain_half * 2.0, 0.5, terrain_half * 2.0))
     _world_boundary(terrain_half)
+    if NorthYard.enabled(district_extent, road_width):
+        NorthYard.build(self)
     _block("NorthRoad", Vector3(0, -0.005, -half * 0.5), Vector3(road_width, 0.08, half))
     _block("SouthRoad", Vector3(0, -0.005, half * 0.5), Vector3(road_width, 0.08, half))
     _block("EastRoad", Vector3(half * 0.5, -0.012, 0), Vector3(half, 0.08, road_width))
@@ -326,7 +329,15 @@ func _world_boundary(terrain_half: float) -> void:
     var wall_height: float = 9.0
     for side in [-1, 1]:
         var sign_value: float = float(side)
-        _boundary_wall("BoundaryEW_%d" % side, Vector3(0, wall_height * 0.5, sign_value * terrain_half), Vector3(terrain_half * 2.0, wall_height, 2.0))
+        if side < 0 and NorthYard.enabled(district_extent, road_width):
+            var spans: Array[Vector2] = NorthYard.wall_spans(terrain_half)
+            for index in range(spans.size()):
+                var span: Vector2 = spans[index]
+                _boundary_wall("BoundaryEW_North_%d" % index,
+                    Vector3((span.x + span.y) * 0.5, wall_height * 0.5, -terrain_half),
+                    Vector3(span.y - span.x, wall_height, 2.0))
+        else:
+            _boundary_wall("BoundaryEW_%d" % side, Vector3(0, wall_height * 0.5, sign_value * terrain_half), Vector3(terrain_half * 2.0, wall_height, 2.0))
         _boundary_wall("BoundaryNS_%d" % side, Vector3(sign_value * terrain_half, wall_height * 0.5, 0), Vector3(2.0, wall_height, terrain_half * 2.0))
 
 func _boundary_wall(wall_name: String, center: Vector3, dimensions: Vector3) -> void:
