@@ -20,6 +20,10 @@ func _run() -> void:
     _check(city.get_node_or_null("NorthDepotQuarter") != null, "real depot district built")
     _check(city.get_node_or_null("CommunityPark") != null and Network.roads().size() == 42,
         "legacy park and road inventory preserved")
+    _check(city.has_node("NorthDepotQuarter/BrickMarketHall/MarketPitchedRoof"),
+        "market has a recognizable pitched roof")
+    _check(city.has_node("NorthDepotQuarter/StallCover_1") and city.has_node("NorthDepotQuarter/ShadeCrown_0_0"),
+        "district street details exist beyond the original wall")
     var space: PhysicsDirectSpaceState3D = city.get_world_3d().direct_space_state
     for path in Yard.paths():
         var segments: int = int(ceil(path[0].distance_to(path[1])))

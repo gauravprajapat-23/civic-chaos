@@ -71,12 +71,25 @@ static func build(parent: Node3D) -> void:
         sign.pixel_size = 0.011
         sign.outline_size = 7
         yard.add_child(sign)
-    _building(yard, "BrickMarketHall", Vector3(48,0,-153), Vector3(23,8.6,10),
+    var market: Node3D = _building(yard, "BrickMarketHall", Vector3(48,0,-153), Vector3(23,8.6,10),
         "market", Vector3.FORWARD, 2)
-    _building(yard, "OldDepotWorkshop", Vector3(52,0,-174), Vector3(24,10.0,12),
+    _roof(market, "MarketPitchedRoof", 23.25, 10.25, 4.52, 1.55, Color("#765044"))
+    var depot: Node3D = _building(yard, "OldDepotWorkshop", Vector3(52,0,-174), Vector3(24,10.0,12),
         "mixed", Vector3.BACK, 11)
+    for i in range(3):
+        var cap := Node3D.new()
+        cap.position.z = -4.0 + float(i)*4.0
+        depot.add_child(cap)
+        _roof(cap, "WorkshopRoofBay_%d" % i, 24.25, 4.00, 5.22, 1.15, Color("#66645b"))
     _building(yard, "StationOffice", Vector3(62,0,-193), Vector3(14,7.5,6.6),
         "civic", Vector3.BACK, 17)
+    for index in range(3):
+        var x: float = 40.0 + float(index)*7.5
+        _market_cover(yard, x, index)
+    for index in range(4):
+        var x: float = 21.5 if index % 2 == 0 else 80.5
+        var z: float = -155.0 if index < 2 else -180.0
+        _shade_tree(yard, Vector3(x,0,z), index)
     for index in range(4):
         var x: float = 35.5+float(index)*8.1
         _box(yard, "PromenadePlanter_%d" % index, Vector3(x,0.40,-189.9),
@@ -91,10 +104,98 @@ static func build(parent: Node3D) -> void:
             Vector3(0.62,0.16,0.28), Color("#bca57b"), false)
 
 static func _building(parent: Node3D, label: String, base: Vector3, size: Vector3,
-        style: String, front: Vector3, variant: int) -> void:
+        style: String, front: Vector3, variant: int) -> Node3D:
     var shell: Node3D = _box(parent,label,base+Vector3.UP*(size.y*0.5),
         size, Facade.wall_color(style, variant), true)
     Facade.build(shell,size,style,front,variant)
+    if style != "civic":
+        var paint := (shell.get_node("Geometry") as MeshInstance3D).material_override as StandardMaterial3D
+        paint.albedo_texture = _masonry()
+        paint.uv1_scale = Vector3(6,4,1)
+    return shell
+
+static var _masonry_texture: ImageTexture
+static func _masonry() -> ImageTexture:
+    if _masonry_texture == null:
+        var image: Image = Image.create_empty(128,64,false,Image.FORMAT_RGB8)
+        for y in range(64):
+            for x in range(128):
+                var row: int = floori(float(y) / 8.0)
+                var position: int = posmod(x+16*(row%2),128)
+                var brick: int = floori(float(position) / 32.0)
+                var tone: float = 0.87 + float(posmod(row*17+brick*3,8))*0.014
+                if posmod(y,8) == 0 or posmod(position,32) == 0:
+                    tone = 0.68
+                image.set_pixel(x,y,Color(tone,tone,tone))
+        image.generate_mipmaps()
+        _masonry_texture = ImageTexture.create_from_image(image)
+    return _masonry_texture
+
+static func _market_cover(parent: Node3D, x: float, index: int) -> void:
+    # Behind curb line, outside both the east and west circulation lanes.
+    var center := Vector3(x,0,-165.85)
+    for side: float in [-1.0,1.0]:
+        for fore: float in [-1.0,1.0]:
+            _box(parent,"StallPost_%d_%s_%s" % [index,side,fore],
+                center+Vector3(side*1.60,1.16,fore*0.60),Vector3(0.07,2.32,0.07),Color("#5e5142"),false)
+    var covers := [Color("#795345"),Color("#59634d"),Color("#665542")]
+    _box(parent,"StallCover_%d"%index,center+Vector3(0,2.30,0),Vector3(3.45,0.10,1.55),covers[index],false)
+    _box(parent,"StallCounter_%d"%index,center+Vector3(0,0.72,0),Vector3(2.72,0.90,0.74),Color("#8d7a59"),true)
+
+static func _shade_tree(parent: Node3D, origin: Vector3, index: int) -> void:
+    _box(parent,"TreeTrunk_%d"%index,origin+Vector3.UP*1.42,Vector3(0.22,2.84,0.23),Color("#69604b"),false)
+    for crown: int in range(2):
+        var view := MeshInstance3D.new()
+        view.name = "ShadeCrown_%d_%d" % [index,crown]
+        var leaf := SphereMesh.new()
+        leaf.radial_segments = 8
+        leaf.rings = 4
+        leaf.radius = 1.24 + float(crown) * 0.21
+        leaf.height = 1.58 + float(crown) * 0.30
+        view.mesh = leaf
+        view.position = origin + Vector3(float(crown)*0.42,3.15+float(crown)*0.42,0)
+        var paint := StandardMaterial3D.new()
+        paint.albedo_color = Color("#4e5b3d").lightened(float(crown)*0.08)
+        paint.roughness = 0.97
+        view.material_override = paint
+        parent.add_child(view)
+
+static func _roof(parent: Node3D, label: String, width: float, depth: float,
+        base_y: float, rise: float, color: Color) -> void:
+    var left: float = -width * 0.5
+    var right: float = width * 0.5
+    var front: float = -depth * 0.5
+    var back: float = depth * 0.5
+    var a := Vector3(left,base_y,front)
+    var b := Vector3(right,base_y,front)
+    var c := Vector3(right,base_y,back)
+    var d := Vector3(left,base_y,back)
+    var r1 := Vector3(left,base_y+rise,0)
+    var r2 := Vector3(right,base_y+rise,0)
+    var surface := SurfaceTool.new()
+    surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+    _roof_triangle(surface,a,b,r1,Vector3.UP)
+    _roof_triangle(surface,b,r2,r1,Vector3.UP)
+    _roof_triangle(surface,r1,r2,d,Vector3.UP)
+    _roof_triangle(surface,r2,c,d,Vector3.UP)
+    _roof_triangle(surface,a,r1,d,Vector3.LEFT)
+    _roof_triangle(surface,b,c,r2,Vector3.RIGHT)
+    var view := MeshInstance3D.new()
+    view.name = label
+    view.mesh = surface.commit()
+    var paint := StandardMaterial3D.new()
+    paint.albedo_color = color
+    paint.roughness = 0.93
+    view.material_override = paint
+    parent.add_child(view)
+
+static func _roof_triangle(surface: SurfaceTool, a: Vector3, b: Vector3,
+        c: Vector3, outward: Vector3) -> void:
+    var cross: Vector3 = (b-a).cross(c-a).normalized()
+    var reverse: bool = cross.dot(outward) > 0.0
+    for vertex: Vector3 in [a,c,b] if reverse else [a,b,c]:
+        surface.set_normal(cross if reverse else -cross)
+        surface.add_vertex(vertex)
 
 static func _box(parent: Node3D, label: String, at: Vector3, size: Vector3,
         color: Color, solid: bool) -> Node3D:
@@ -109,6 +210,7 @@ static func _box(parent: Node3D, label: String, at: Vector3, size: Vector3,
         collision.shape = box_shape
         root.add_child(collision)
     var view := MeshInstance3D.new()
+    view.name = "Geometry"
     var mesh := BoxMesh.new()
     mesh.size = size
     view.mesh = mesh
