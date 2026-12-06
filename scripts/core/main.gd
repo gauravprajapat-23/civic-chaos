@@ -272,7 +272,9 @@ func _setup_riverfront_driving() -> void:
     riverfront_driving = RiverfrontDriving.new() as CivicRiverfrontDriving
     riverfront_driving.name = "RiverfrontDriving"
     add_child(riverfront_driving)
-    riverfront_driving.configure(player, gameplay_session)
+    var fleet := get_node_or_null("FourWayJunction")
+    var spawner := fleet.get("traffic_spawner") as CivicTrafficSpawner if fleet != null else null
+    riverfront_driving.configure(player, gameplay_session, spawner)
     riverfront_driving.feedback_changed.connect(_on_interaction_message)
 
 func _spawn_rideable_bikes() -> void:

@@ -10,6 +10,7 @@ const WEST_KEY := "world005:southwest"
 const EAST_KEY := "world005:southeast"
 const PARK_ACTION := Vector3(-22.0, 0.12, 173.0)
 const MALL_ACTION := Vector3(22.0, 0.12, 176.0)
+const PRACTICE_CROSSING := Vector3(-12.0, 0.04, 205.0)
 const TRAINING_BAY := Vector3(22.0, 0.05, 209.75)
 const TRAINING_BAY_SIZE := Vector2(4.75, 2.23)
 const ROAD_WIDTH: float = 8.0
@@ -23,6 +24,17 @@ const MIN_OVERVIEW_Z: float = -211.0
 const MAX_OVERVIEW_Z: float = 241.0
 const OVERVIEW_SPAN: float = MAX_OVERVIEW_Z - MIN_OVERVIEW_Z
 const OVERVIEW_CENTER := Vector2(0.0, (MIN_OVERVIEW_Z + MAX_OVERVIEW_Z) * 0.5)
+
+static func training_bay_fits(at: Vector3, yaw: float) -> bool:
+    var shape: Vector3 = CivicRideableBike.FOOTPRINT_SIZE
+    var origin: Vector3 = at + Basis(Vector3.UP, yaw) * CivicRideableBike.FOOTPRINT_CENTER
+    var extent_x: float = (absf(cos(yaw)) * shape.x + absf(sin(yaw)) * shape.z) * 0.5
+    var extent_z: float = (absf(sin(yaw)) * shape.x + absf(cos(yaw)) * shape.z) * 0.5
+    var bay: Vector3 = TRAINING_BAY
+    # The full bike, not just the seat, must clear the travel lane and promenade.
+    return absf(at.y - bay.y) < 0.65 and absf(sin(yaw)) >= 0.9 \
+        and absf(origin.x - bay.x) + extent_x <= TRAINING_BAY_SIZE.x * 0.5 \
+        and absf(origin.z - bay.z) + extent_z <= TRAINING_BAY_SIZE.y * 0.5
 
 static func nodes() -> Array[Dictionary]:
     return [
@@ -149,7 +161,7 @@ static func build(parent: Node3D) -> void:
         for index in range(1,int(a.distance_to(b)/7.0)):
             var mid: Vector3 = a.move_toward(b,float(index)*7.0)
             var orientation: Vector3 = (b-a).normalized()
-            if mid.distance_to(b) < 7.0:
+            if mid.distance_to(b) < 7.0 or (id == LANE_BASE + 2 and absf(mid.x-PRACTICE_CROSSING.x) < 2.6):
                 continue
             _flat_strip(group,"SouthLaneDash_%d_%d" % [id,index],mid-orientation,mid+orientation,0.10,0.036,pale,false)
     for arrival in [WEST_ARRIVAL,EAST_ARRIVAL]:
@@ -183,6 +195,7 @@ static func build(parent: Node3D) -> void:
             _box(group,"ParkingPaint_%d_%d" % [suffix,i],Vector3(x+float(i)*2.4,0.036,209.75),
                 Vector3(0.07,0.012,2.1),pale)
     _build_driving_practice(group)
+    _build_priority_crossing(group,path,pale)
     _build_park(group,turf,path,stone)
     _build_mall(group,stone,path)
     _marker(group,"RiverParkActionAnchor",PARK_ACTION)
@@ -211,6 +224,18 @@ static func _build_driving_practice(parent: Node3D) -> void:
     _practice_sign(parent,"RiverfrontKeepLeftWest","KEEP LEFT",Vector3(-41.8,0,200.55),PI * 0.5,2.3)
     _practice_sign(parent,"RiverfrontKeepLeftEast","KEEP LEFT",Vector3(41.8,0,210.0),-PI * 0.5,2.3)
     _marker(parent,"PracticeBikeAnchor",Vector3(-22.0,0.12,209.75))
+
+static func _build_priority_crossing(parent: Node3D, paving: StandardMaterial3D, paint: StandardMaterial3D) -> void:
+    var x: float = PRACTICE_CROSSING.x
+    var z: float = PRACTICE_CROSSING.z
+    for i in range(-3,4):
+        _box(parent,"PracticeZebra_%d" % i,Vector3(x,0.047,z+float(i)*1.03),Vector3(2.2,0.012,0.61),paint)
+    for direction in [-1,1]:
+        _box(parent,"PracticeStopLine_%d" % direction,Vector3(x+float(direction)*2.55,0.043,z+float(direction)*2.22),
+            Vector3(0.22,0.01,3.45),paint)
+    _flat_strip(parent,"CrossingNorthRamp",Vector3(x,0,z-7.0),Vector3(x,0,z-3.9),2.8,0.044,paving,true)
+    _flat_strip(parent,"CrossingSouthRamp",Vector3(x,0,z+3.9),Vector3(x,0,z+6.6),2.8,0.052,paving,true)
+    _practice_sign(parent,"ZebraPracticeSign","ZEBRA  |  WAIT",Vector3(x-5.8,0,z-4.65),-PI*0.5,2.85)
 
 static func _practice_sign(parent: Node3D, key: String, copy: String, at: Vector3, yaw: float, width: float) -> void:
     var sign := Node3D.new()

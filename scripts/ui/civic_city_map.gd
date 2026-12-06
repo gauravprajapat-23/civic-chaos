@@ -598,6 +598,15 @@ func _draw_map(canvas: Control, requested: Rect2, detailed: bool) -> void:
                 shift = -8.0 - font.get_string_size(label_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
             canvas.draw_string(font, mark + Vector2(shift, 15), label_text,
                 HORIZONTAL_ALIGNMENT_LEFT, -1, 11, zone["color"])
+    if detailed and map_zoom >= 1.35:
+        var zebra := exploration_view_project(South.PRACTICE_CROSSING, area, map_center, map_zoom)
+        var stripe := Rect2(zebra - Vector2(6,5), Vector2(12,10))
+        if area.encloses(stripe.grow(3.0)):
+            canvas.draw_rect(stripe, Color("#283d4b"))
+            for i in range(-1,2):
+                var offset := Vector2(0,float(i)*2.5)
+                canvas.draw_line(zebra + offset - Vector2(4,0), zebra + offset + Vector2(4,0),
+                    Color("#ffe9bb"), 1.15)
     if detailed:
         var center := exploration_view_project(South.TRAINING_BAY, area, map_center, map_zoom)
         var chip := Rect2(center - Vector2(7,7), Vector2(14,14))

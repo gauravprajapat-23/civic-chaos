@@ -14,6 +14,7 @@ const STOP_SECONDS: float = 1.25
 const DISTRICT_FEEDBACK_S: float = 4.0
 enum Lane { OUTSIDE, NEUTRAL, CORRECT, WRONG }
 
+var right_of_way: CivicRiverfrontRightOfWay
 var _driver: CivicPlayerController
 var _session: CivicGameplaySession
 var _ledger: CivicCityMetrics
@@ -26,11 +27,17 @@ var _has_ridden: bool = false
 var _message: String = ""
 var _message_time: float = 0.0
 
-func configure(driver: CivicPlayerController, session: CivicGameplaySession) -> void:
+func configure(driver: CivicPlayerController, session: CivicGameplaySession, spawner: CivicTrafficSpawner = null) -> void:
     _driver = driver
     _session = session
     process_mode = Node.PROCESS_MODE_PAUSABLE
     process_physics_priority = 10 # sample after CivicPlayerController has moved
+    if is_instance_valid(spawner):
+        right_of_way = CivicRiverfrontRightOfWay.new()
+        right_of_way.name = "RightOfWay"
+        add_child(right_of_way)
+        right_of_way.configure(driver, session, spawner)
+        right_of_way.feedback_changed.connect(func(copy: String) -> void: feedback_changed.emit(copy))
 
 static func lane_state(at: Vector3, travel: Vector3, delta: float) -> Lane:
     var a: Vector3 = South.WEST_ARRIVAL
@@ -45,15 +52,7 @@ static func lane_state(at: Vector3, travel: Vector3, delta: float) -> Lane:
     return Lane.CORRECT if travel.x * side < 0.0 else Lane.WRONG
 
 static func fits_training_bay(at: Vector3, yaw: float) -> bool:
-    var shape: Vector3 = CivicRideableBike.FOOTPRINT_SIZE
-    var origin: Vector3 = at + Basis(Vector3.UP, yaw) * CivicRideableBike.FOOTPRINT_CENTER
-    var extent_x: float = (absf(cos(yaw)) * shape.x + absf(sin(yaw)) * shape.z) * 0.5
-    var extent_z: float = (absf(sin(yaw)) * shape.x + absf(cos(yaw)) * shape.z) * 0.5
-    var bay: Vector3 = South.TRAINING_BAY
-    # The full bike, not just the seat, must clear the travel lane and promenade.
-    return absf(at.y - bay.y) < 0.65 and absf(sin(yaw)) >= 0.9 \
-        and absf(origin.x - bay.x) + extent_x <= South.TRAINING_BAY_SIZE.x * 0.5 \
-        and absf(origin.z - bay.z) + extent_z <= South.TRAINING_BAY_SIZE.y * 0.5
+    return South.training_bay_fits(at,yaw)
 
 func _physics_process(delta: float) -> void:
     if not is_instance_valid(_driver) or not is_instance_valid(_session) or delta <= 0.0:
@@ -106,6 +105,10 @@ func _physics_process(delta: float) -> void:
             _say("Parked clear! The traffic lane and the waterfront path are both open.")
 
 func local_feedback() -> String:
+    if is_instance_valid(right_of_way):
+        var priority_copy: String = right_of_way.local_feedback()
+        if not priority_copy.is_empty():
+            return priority_copy
     if _ledger == null or not is_instance_valid(_driver) or not is_instance_valid(_driver.ridden_bike):
         return ""
     var at := _driver.global_position
