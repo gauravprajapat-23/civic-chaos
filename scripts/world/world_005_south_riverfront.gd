@@ -160,12 +160,15 @@ static func build(parent: Node3D) -> void:
         var route: PackedVector3Array = paths()[i-1]
         for segment in range(2,route.size()):
             _flat_strip(group,"DestinationWalk_%d_%d" % [i,segment],route[segment-1],route[segment],
-                3.5,0.036,path,true,0.16)
+                3.5,0.034 + float(segment)*0.0012 + float(i-1)*0.0005,path,true,0.16)
     for path_id in [2,3]:
         var walk: PackedVector3Array = paths()[path_id]
         for i in range(1,walk.size()):
+            # Neighboring strips overlap by a few centimetres at turns.
+            # Distinct millimetre heights avoid shimmering coplanar corners.
+            var top: float = 0.041 + float(path_id-2)*0.005 + float(i)*0.0011
             _flat_strip(group,"DistrictWalk_%d_%d" % [path_id,i],walk[i-1],walk[i],
-                2.8,0.038,path,true,0.19)
+                2.8,top,path,true,0.19)
     for x in [-22.0,22.0]:
         # On the south edge there is enough room to pull over without
         # blocking the main road or crossing the walk from curb to entrance.
@@ -218,6 +221,23 @@ static func _build_park(parent: Node3D, turf: StandardMaterial3D, paving: Standa
                 Vector3(0.15,0.42,0.47),stone)
     _box(park,"RainGardenBasin",Vector3(-29.0,0.16,171.5),Vector3(3.6,0.36,4.0),stone,true)
     _box(park,"RainGardenWater",Vector3(-29,0.36,171.5),Vector3(3.3,0.025,3.68),water)
+    # Retaining planters frame the paths without obstructing the wide gate.
+    for position in [Vector3(-35.8,0,162),Vector3(-35.8,0,187.4),
+            Vector3(-8.4,0,161.8),Vector3(-8.4,0,189.8),Vector3(-23,0,156.3)]:
+        var index: int = park.get_child_count()
+        _box(park,"PlantGarden_%d" % index,position+Vector3.UP*0.14,Vector3(1.55,0.28,2.9),stone,true)
+        for i in [-1,0,1]:
+            var shrub := MeshInstance3D.new()
+            shrub.name = "Shrub_%d_%d" % [index,i]
+            var crown := SphereMesh.new()
+            crown.radial_segments = 8
+            crown.rings = 4
+            crown.radius = 0.48 if i == 0 else 0.42
+            crown.height = 0.62 if i == 0 else 0.48
+            shrub.mesh = crown
+            shrub.position = position + Vector3(0,0.49,0.83*float(i))
+            shrub.material_override = leaves if i == 0 else turf
+            park.add_child(shrub)
     _box(park,"PavilionRoof",Vector3(-17,2.70,166),Vector3(5.3,0.21,3.6),wood)
     for x in [-19.2,-14.8]:
         _box(park,"PavilionPost_%d" % int(x),Vector3(x,1.33,164.6),Vector3(0.28,2.7,0.28),wood,true)
@@ -249,6 +269,19 @@ static func _build_mall(parent: Node3D, concrete: StandardMaterial3D,
     _box(mall,"ArrivalCanopy",Vector3(22,3.77,189.6),Vector3(9.2,0.22,3.5),dark)
     _box(mall,"FrontMarquee",Vector3(22,5.86,188.27),Vector3(17.5,0.83,0.18),blue)
     _box(mall,"RoofCrown",Vector3(22,6.73,175.0),Vector3(26.8,0.25,23.3),dark)
+    for edge in [-1,1]:
+        var side: float = float(edge)
+        _box(mall,"RainCapSide_%d" % edge,Vector3(22+side*15.68,6.80,175.0),
+            Vector3(0.22,0.28,26.9),cream)
+        _box(mall,"RainCapEnd_%d" % edge,Vector3(22,6.80,175.0+side*13.35),
+            Vector3(31.45,0.28,0.22),cream)
+    for base_x in [12.85,31.15]:
+        for rib in [-3,-2,-1,1,2,3]:
+            var pane_crest: float = 3.15 if rib%2==0 else 3.67
+            var pane := _paint("#6f929d" if rib%2==0 else "#8aa6ae")
+            _box(mall,"FacadeGlazing_%d_%d" % [int(base_x),rib],
+                Vector3(base_x+float(rib)*1.37,pane_crest,188.222),
+                Vector3(1.16,3.12,0.035),pane)
     _box(mall,"AtriumSkylight",Vector3(22,6.98,175.0),Vector3(11.6,0.32,14.4),glass)
     for rib in range(6):
         _box(mall,"SkylightRib_%d" % rib,Vector3(22,7.165,169.3+float(rib)*2.25),
