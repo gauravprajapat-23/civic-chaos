@@ -52,8 +52,8 @@ static func driving_lane(start: Vector3, finish: Vector3, shoulder: float = 1.25
     return result
 
 ## Generate a ribbon of actual asphalt from the same points as traffic.
-## Road render is mesh-only: existing ground supports collision; there is
-## no added invisible StaticBody blocking a vehicle at the new bend.
+## Callers use this same road mesh for physical support. Clockwise triangles
+## face up in Godot so downward raycasts hit the actual asphalt, not terrain.
 static func surface_mesh(points: PackedVector3Array, width: float = PILOT_WIDTH) -> ArrayMesh:
     var vertices := PackedVector3Array()
     var normals := PackedVector3Array()
@@ -81,8 +81,8 @@ static func surface_mesh(points: PackedVector3Array, width: float = PILOT_WIDTH)
         if i < points.size() - 1:
             var offset: int = i * 2
             indices.append_array(PackedInt32Array([
-                offset, offset + 2, offset + 1,
-                offset + 1, offset + 2, offset + 3]))
+                offset, offset + 1, offset + 2,
+                offset + 1, offset + 3, offset + 2]))
     var arrays: Array = []
     arrays.resize(Mesh.ARRAY_MAX)
     arrays[Mesh.ARRAY_VERTEX] = vertices

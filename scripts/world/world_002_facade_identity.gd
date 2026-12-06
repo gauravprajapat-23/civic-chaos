@@ -1,65 +1,177 @@
 class_name CivicWorld002FacadeIdentity
 extends RefCounted
-## WORLD-002A: visual-only attachments to existing, physically grounded
-## building boxes. No additional collision shapes or physics bodies.
-static func _paint(color: Color) -> StandardMaterial3D:
-    var result := StandardMaterial3D.new()
-    result.albedo_color = color
-    result.roughness = 0.9
-    return result
+## Street-scale facade kit. One vertex-colored mesh per building; no new
+## physics bodies or per-window nodes. The original collision shell stays put.
 
-static func _box(parent: Node3D, name: String, at: Vector3,
-        size: Vector3, paint: Material) -> void:
-    var mesh := MeshInstance3D.new()
-    mesh.name = name
-    var cube := BoxMesh.new()
-    cube.size = size
-    mesh.mesh = cube
-    mesh.position = at
-    mesh.material_override = paint
-    mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-    parent.add_child(mesh)
+const FACES := [Vector3.FORWARD, Vector3.RIGHT, Vector3.BACK, Vector3.LEFT]
+const PALETTES := {
+    "market": [Color("#a9886a"), Color("#695649"), Color("#4e4d3c"), Color("#a58155")],
+    "residential": [Color("#b3ad98"), Color("#807766"), Color("#545e53"), Color("#7f795a")],
+    "civic": [Color("#aaa8a0"), Color("#73736c"), Color("#444d50"), Color("#6d715f")],
+    "mixed": [Color("#9e8e80"), Color("#655951"), Color("#4c5559"), Color("#8d765d")],
+}
 
-static func build(parent: Node3D, shape: Vector3, style: String) -> void:
-    if parent == null:
+static func wall_color(style: String, variant: int) -> Color:
+    var tones: Array = PALETTES.get(style, PALETTES["mixed"])
+    var base: Color = tones[0]
+    return _variation(base, variant)
+
+static func nearest_frontage(center: Vector3, street_axes: Array[float]) -> Vector3:
+    var distance: float = INF
+    var facing := Vector3.FORWARD
+    for axis in street_axes:
+        var dx: float = axis - center.x
+        var dz: float = axis - center.z
+        if absf(dx) < distance:
+            distance = absf(dx)
+            facing = Vector3.RIGHT if dx > 0.0 else Vector3.LEFT
+        if absf(dz) < distance:
+            distance = absf(dz)
+            facing = Vector3.BACK if dz > 0.0 else Vector3.FORWARD
+    return facing
+
+static func build(parent: Node3D, shape: Vector3, style: String,
+        front: Vector3 = Vector3.FORWARD, variant: int = 0) -> void:
+    if parent == null or shape.x < 2.5 or shape.y < 4.0 or shape.z < 2.5:
         return
     var frontage := Node3D.new()
     frontage.name = "World002Facade"
+    frontage.set_meta("style", style)
+    frontage.set_meta("front_direction", front)
     parent.add_child(frontage)
-    var awning_color: Color = Color(0.64, 0.27, 0.21)
-    var band_color: Color = Color(0.90, 0.76, 0.53)
-    match style:
-        "residential":
-            awning_color = Color(0.26, 0.43, 0.49)
-            band_color = Color(0.74, 0.79, 0.76)
-        "civic":
-            awning_color = Color(0.30, 0.46, 0.36)
-            band_color = Color(0.86, 0.84, 0.66)
-        "mixed":
-            awning_color = Color(0.42, 0.32, 0.50)
-            band_color = Color(0.79, 0.74, 0.83)
-    var trim := _paint(band_color)
-    var roof := _paint(awning_color)
-    # Upper cornices and a shallow recessed-looking front arcade vary
-    # the silhouette without ever projecting into a street or footpath.
-    _box(frontage, "Parapet", Vector3(0, shape.y * 0.5 + 0.32, 0),
-        Vector3(shape.x + 0.3, 0.64, shape.z + 0.3), roof)
-    _box(frontage, "FrontageBand",
-        Vector3(0, -shape.y * 0.5 + 2.65, -shape.z * 0.5 - 0.035),
-        Vector3(shape.x, 0.22, 0.10), trim)
-    if style == "market" or style == "mixed":
-        for index in range(2):
-            var x: float = (-0.22 if index == 0 else 0.22) * shape.x
-            _box(frontage, "ShopAwning_%d" % index,
-                Vector3(x, -shape.y * 0.5 + 2.5, -shape.z * 0.5 - 0.35),
-                Vector3(shape.x * 0.36, 0.10, 0.65), roof)
-    elif style == "residential":
-        for index in range(2):
-            var x: float = (-0.25 if index == 0 else 0.25) * shape.x
-            _box(frontage, "Balcony_%d" % index,
-                Vector3(x, -shape.y * 0.5 + 3.25, -shape.z * 0.5 - 0.24),
-                Vector3(shape.x * 0.32, 0.12, 0.42), trim)
+
+    var mesh := MeshInstance3D.new()
+    mesh.name = "ArchitecturalDetail"
+    mesh.mesh = detail_mesh(shape, style, front, variant)
+    var paint := StandardMaterial3D.new()
+    paint.vertex_color_use_as_albedo = true
+    paint.roughness = 0.89
+    mesh.material_override = paint
+    mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    # Keep the physical wall visible at distance; only small detail fades.
+    mesh.visibility_range_end = 115.0
+    mesh.visibility_range_end_margin = 12.0
+    mesh.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+    frontage.add_child(mesh)
+
+static func detail_mesh(shape: Vector3, style: String, front: Vector3, variant: int) -> ArrayMesh:
+    var surface := SurfaceTool.new()
+    surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var tones: Array = PALETTES.get(style, PALETTES["mixed"])
+    var stone: Color = _variation(tones[1], variant)
+    var metal: Color = tones[2]
+    var accent: Color = _variation(tones[3], variant * 2)
+    var floor_y: float = -shape.y * 0.5
+    var roof_y: float = shape.y * 0.5
+    for normal in FACES:
+        var width: float = shape.x if absf(normal.z) > 0.5 else shape.z
+        var depth: float = shape.z if absf(normal.z) > 0.5 else shape.x
+        var forward: bool = normal == front
+        var tangent: Vector3 = Vector3.UP.cross(normal)
+        var origin: Vector3 = normal * (depth * 0.5 + 0.012)
+        _panel(surface, origin + Vector3.UP * (floor_y + 0.22), tangent, normal,
+            width, 0.44, stone.darkened(0.13))
+        _panel(surface, origin + Vector3.UP * (roof_y - 0.34), tangent, normal,
+            width, 0.18, stone)
+        if forward:
+            _entry(surface, origin, tangent, normal, width, floor_y, style, stone, metal, accent)
+        elif width > 6.0:
+            # Secondary sides read as service elevations, not an identical shop front.
+            var vent_at: Vector3 = origin + tangent * width * 0.27 + Vector3.UP * (floor_y + 1.32)
+            _panel(surface, vent_at, tangent, normal, 0.95, 0.66, metal.darkened(0.08))
+            for slat in range(3):
+                _panel(surface, vent_at + normal * 0.012 + Vector3.UP * (float(slat) * 0.12 - 0.12),
+                    tangent, normal, 0.80, 0.037, stone)
+        var columns: int = clampi(int(floor(width / (2.4 if style == "residential" else 3.1))), 2, 5)
+        var step: float = width / float(columns + 1)
+        var rows: int = clampi(int(floor((shape.y - 4.0) / 2.7)) + 1, 1, 6)
+        for row in range(rows):
+            var y: float = floor_y + 3.60 + float(row) * 2.65
+            if y + 0.66 > roof_y - 0.60:
+                continue
+            _panel(surface, origin + Vector3.UP * (y - 0.82), tangent, normal, width, 0.085,
+                stone.lightened(0.11))
+            for column in range(columns):
+                var x: float = -width * 0.5 + step * float(column + 1)
+                var at: Vector3 = origin + tangent * x + Vector3.UP * y
+                var span: float = minf(step * (0.60 if style == "residential" else 0.73), 1.65)
+                var glass: Color = Color("#394247").lightened(float(posmod(variant + row * 3 + column * 5, 7)) * 0.023)
+                _window(surface, at, tangent, normal, span, stone, glass)
+                if style == "residential" and forward and row == 0 and column % 2 == 0:
+                    var balcony: Vector3 = at + normal * 0.23 - Vector3.UP * 0.73
+                    _box(surface, balcony, _dimensions(normal, span * 1.18, 0.14, 0.46), stone)
+                    _panel(surface, balcony + normal * 0.24 + Vector3.UP * 0.25, tangent,
+                        normal, span * 1.10, 0.34, metal)
+    # Cap band plus restrained mechanical detail, keeping the skyline varied
+    # without stretching the drivable footprint or requiring new textures.
+    _box(surface, Vector3(0, roof_y + 0.10, 0), Vector3(shape.x + 0.22, 0.20, shape.z + 0.22), stone)
+    if style == "civic":
+        _box(surface, Vector3(0, roof_y + 0.40, -shape.z * 0.15),
+            Vector3(shape.x * 0.42, 0.69, shape.z * 0.38), stone.lightened(0.09))
     else:
-        _box(frontage, "CivicEntranceCanopy",
-            Vector3(0, -shape.y * 0.5 + 2.6, -shape.z * 0.5 - 0.25),
-            Vector3(shape.x * 0.55, 0.14, 0.5), roof)
+        var side: float = -1.0 if posmod(variant, 2) == 0 else 1.0
+        _box(surface, Vector3(shape.x * side * 0.22, roof_y + 0.45, shape.z * 0.20),
+            Vector3(1.42, 0.70, 1.14), metal)
+        _box(surface, Vector3(shape.x * side * 0.22, roof_y + 0.83, shape.z * 0.20),
+            Vector3(1.52, 0.10, 1.24), metal.lightened(0.15))
+    return surface.commit()
+
+static func _entry(surface: SurfaceTool, origin: Vector3, tangent: Vector3, normal: Vector3,
+        width: float, floor_y: float, style: String, stone: Color, metal: Color, accent: Color) -> void:
+    var door_width: float = 2.35 if style == "civic" else 1.45
+    var door: Vector3 = origin + Vector3.UP * (floor_y + 1.16)
+    _panel(surface, door, tangent, normal, door_width + 0.20, 2.34, stone)
+    _panel(surface, door + normal * 0.014, tangent, normal, door_width, 2.19, metal.darkened(0.15))
+    _panel(surface, door + normal * 0.028 + tangent * (door_width * 0.31), tangent, normal,
+        0.065, 0.29, stone.lightened(0.25))
+    var canopy: float = minf(width * 0.70, 5.5 if style == "market" else 3.35)
+    _box(surface, origin + normal * 0.24 + Vector3.UP * (floor_y + 2.48),
+        _dimensions(normal, canopy, 0.16, 0.47), accent)
+    if style == "market" or style == "mixed":
+        _panel(surface, origin + Vector3.UP * (floor_y + 2.77), tangent, normal,
+            canopy, 0.37, metal)
+        for side in [-1.0, 1.0]:
+            var shop: Vector3 = door + tangent * (minf(2.7, width * 0.27) * side)
+            _panel(surface, shop, tangent, normal, minf(width * 0.20, 2.12), 1.77, stone)
+            _panel(surface, shop + normal * 0.016, tangent, normal,
+                minf(width * 0.18, 1.95), 1.57, Color("#393d3c"))
+            _panel(surface, shop + normal * 0.030, tangent, normal, 0.045, 1.58, stone)
+
+static func _window(surface: SurfaceTool, at: Vector3, tangent: Vector3, normal: Vector3,
+        width: float, stone: Color, glass: Color) -> void:
+    _panel(surface, at, tangent, normal, width + 0.16, 1.31, stone)
+    _panel(surface, at + normal * 0.012, tangent, normal, width, 1.14, glass)
+    _panel(surface, at + normal * 0.026, tangent, normal, 0.047, 1.16, stone)
+    _panel(surface, at + normal * 0.028 + Vector3.UP * 0.21, tangent, normal, width, 0.040, stone)
+
+static func _variation(color: Color, variant: int) -> Color:
+    var shift: float = float(posmod(variant, 5) - 2) * 0.028
+    return color.lightened(shift) if shift >= 0.0 else color.darkened(-shift)
+
+static func _dimensions(normal: Vector3, width: float, height: float, depth: float) -> Vector3:
+    return Vector3(width, height, depth) if absf(normal.z) > 0.5 else Vector3(depth, height, width)
+
+static func _panel(surface: SurfaceTool, origin: Vector3, tangent: Vector3, normal: Vector3,
+        width: float, height: float, color: Color) -> void:
+    _quad(surface, origin, tangent * width * 0.5, Vector3.UP * height * 0.5, normal, color)
+
+static func _box(surface: SurfaceTool, center: Vector3, size: Vector3, color: Color) -> void:
+    for normal in FACES:
+        var dim: Vector3 = _dimensions(normal, size.x, size.y, size.z)
+        _panel(surface, center + normal * dim.z * 0.5, Vector3.UP.cross(normal), normal, dim.x, dim.y, color)
+    _quad(surface, center + Vector3.UP * size.y * 0.5, Vector3.RIGHT * size.x * 0.5,
+        Vector3.FORWARD * size.z * 0.5, Vector3.UP, color.lightened(0.09))
+    _quad(surface, center - Vector3.UP * size.y * 0.5, Vector3.RIGHT * size.x * 0.5,
+        Vector3.BACK * size.z * 0.5, Vector3.DOWN, color.darkened(0.12))
+
+static func _quad(surface: SurfaceTool, center: Vector3, right: Vector3, up: Vector3,
+        normal: Vector3, color: Color) -> void:
+    var a: Vector3 = center - right - up
+    var b: Vector3 = center + right - up
+    var c: Vector3 = center + right + up
+    var d: Vector3 = center - right + up
+    # Godot's front face winding is clockwise.
+    for vertex: Vector3 in [a, c, b, a, d, c]:
+        surface.set_color(color)
+        surface.set_normal(normal)
+        surface.add_vertex(vertex)

@@ -226,7 +226,7 @@ func _outer_blocks(half: float) -> void:
                 row, column, building_height)
             _block(str(layout["name"]), layout["center"], layout["size"])
             var building: Node3D = get_node_or_null(str(layout["name"])) as Node3D
-            World002Facades.build(building, layout["size"], str(layout["style"]))
+            _apply_building_facade(building, layout["size"], str(layout["style"]), row * 4 + column)
 
 ## WORLD-002C: actual drivable east-perimeter S-bends, using the
 ## SAME points as the road graph, map and NPC lane offset calculation.
@@ -369,12 +369,11 @@ func _block(block_name: String, center: Vector3, size: Vector3) -> void:
     elif block_name.begins_with("Sidewalk"):
         mesh.material_override = _material(Color(0.64, 0.65, 0.61))
     elif block_name.begins_with("Building_") or block_name.begins_with("OuterBuilding_"):
-        var building_colors := [Color(0.83, 0.59, 0.42), Color(0.58, 0.69, 0.72), Color(0.78, 0.74, 0.61), Color(0.71, 0.64, 0.76)]
-        var color_index: int = (int(center.x > 0.0) + 2 * int(center.z > 0.0)) % building_colors.size()
-        mesh.material_override = _material(building_colors[color_index])
-    if block_name.begins_with("Building_") or block_name.begins_with("OuterBuilding_"):
         mesh.add_to_group("lod_meshes")
-        _decorate_building(body, size)
+        if block_name.begins_with("Building_"):
+            var style_index: int = int(center.x > 0.0) + 2 * int(center.z > 0.0)
+            var styles := ["market", "mixed", "residential", "civic"]
+            _apply_building_facade(body, size, styles[style_index], style_index)
 
 func _material(color: Color) -> StandardMaterial3D:
     var material := StandardMaterial3D.new()
@@ -429,40 +428,11 @@ func _curb_accents(half: float, road_half: float) -> void:
                 Vector3(middle, 0.13, offset),
                 Vector3(length, 0.18, 0.16), curb_material)
 
-func _decorate_building(building: Node3D, size: Vector3) -> void:
-    var glass := _material(Color(0.17, 0.31, 0.40))
-    var frame := _material(Color(0.91, 0.88, 0.78))
-    var roof := _material(Color(0.30, 0.32, 0.35))
-    var trim := MeshInstance3D.new()
-    trim.name = "RoofTrim"
-    var trim_mesh := BoxMesh.new()
-    trim_mesh.size = Vector3(size.x + 0.5, 0.3, size.z + 0.5)
-    trim.mesh = trim_mesh
-    trim.position.y = size.y * 0.5 + 0.15
-    trim.material_override = roof
-    building.add_child(trim)
-    var floor_count: int = maxi(1, int(size.y / 2.5))
-    for floor_index in range(floor_count):
-        var y: float = -size.y * 0.5 + 1.7 + float(floor_index) * 2.5
-        for column in range(3):
-            var x: float = -3.0 + float(column) * 3.0
-            _facade_panel(building, "WindowFront_%d_%d" % [floor_index, column], Vector3(x, y, -size.z * 0.5 - 0.025), Vector3(1.25, 1.35, 0.07), glass)
-            _facade_panel(building, "WindowBack_%d_%d" % [floor_index, column], Vector3(x, y, size.z * 0.5 + 0.025), Vector3(1.25, 1.35, 0.07), glass)
-            _facade_panel(building, "WindowSide_%d_%d" % [floor_index, column], Vector3(-size.x * 0.5 - 0.025, y, x), Vector3(0.07, 1.35, 1.25), glass)
-    var awning := _material(Color(0.29, 0.43, 0.48))
-    var sill := _material(Color(0.84, 0.81, 0.73))
-    for floor_index in range(floor_count):
-        var y: float = -size.y * 0.5 + 0.94 + float(floor_index) * 2.5
-        if y + 0.2 < size.y * 0.5:
-            for column in range(3):
-                var x: float = -3.0 + float(column) * 3.0
-                _facade_panel(building, "WindowSill_%d_%d" % [floor_index, column],
-                    Vector3(x, y, -size.z * 0.5 - 0.11), Vector3(1.55, 0.12, 0.28), sill)
-    _facade_panel(building, "EntranceAwning",
-        Vector3(0, -size.y * 0.5 + 2.45, -size.z * 0.5 - 0.55),
-        Vector3(2.6, 0.16, 1.2), awning)
-    _facade_panel(building, "Entrance", Vector3(0, -size.y * 0.5 + 1.1, -size.z * 0.5 - 0.05), Vector3(1.7, 2.2, 0.10), roof)
-    _facade_panel(building, "DoorHandle", Vector3(0.6, -size.y * 0.5 + 1.1, -size.z * 0.5 - 0.12), Vector3(0.08, 0.15, 0.05), frame)
+func _apply_building_facade(building: Node3D, shape: Vector3, style: String, variant: int) -> void:
+    var shell := building.get_node("MeshInstance3D") as MeshInstance3D
+    shell.material_override = _material(World002Facades.wall_color(style, variant))
+    var front: Vector3 = World002Facades.nearest_frontage(building.position, CityRoadLayout.coordinates())
+    World002Facades.build(building, shape, style, front, variant)
 
 func _facade_panel(parent: Node3D, panel_name: String, location: Vector3, dimensions: Vector3, material: StandardMaterial3D) -> void:
     var panel := MeshInstance3D.new()
