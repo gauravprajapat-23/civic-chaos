@@ -14,7 +14,9 @@ const LEGACY_LANE_BASE: int = 100
 const FUTURE_LANE_BASE: int = 1000
 const MAIN_JUNCTION_ID: String = "2:2"
 const SIGNALIZED: String = "signalized"
-const LEGACY_OUTER: String = "legacy_outer_controlled"
+const OUTER_SIGNALS := {"0:2": 0, "4:2": 290}
+const PRIORITY: String = "priority"
+const BEND: String = "bend"
 const PRIORITY_T: String = "priority_t"
 const COLLECTOR: String = "collector"
 const MARKET: String = "market"
@@ -37,11 +39,18 @@ static func nodes() -> Array[Dictionary]:
                 form = "cross"
             elif key == "4:0":
                 form = "t"
+            var priority_axis: String = "ns" if xi == 2 else "ew"
+            if form == "t" and (xi == 0 or xi == 4):
+                priority_axis = "ns"
+            var kind: String = BEND if form == "corner" else (
+                PRIORITY_T if form == "t" else PRIORITY)
+            if key == MAIN_JUNCTION_ID or OUTER_SIGNALS.has(key):
+                kind = SIGNALIZED
             result.append({"id": key,
                 "position": Vector3(axes[xi], 0.0, axes[zi]),
-                "junction_form": form,
-                "junction_type": SIGNALIZED if key == MAIN_JUNCTION_ID else (
-                    PRIORITY_T if key == "0:1" or key == "4:0" else LEGACY_OUTER)})
+                "junction_form": form, "junction_type": kind,
+                "priority_axis": priority_axis if kind in [PRIORITY, PRIORITY_T] else "",
+                "signal_offset": int(OUTER_SIGNALS.get(key, 0))})
     result.append_array(NeighborhoodLink.nodes())
     return result
 

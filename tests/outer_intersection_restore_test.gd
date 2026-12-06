@@ -12,7 +12,7 @@ func _initialize() -> void:
 
 func _run() -> void:
     var graph: CivicRoadGraph = Builder.make_city_graph()
-    var node := Vector3(46.0, 0, 46.0)
+    var node := Vector3(-120.0, 0, 0.0)
     var incoming: CivicLaneData
     var cross: CivicLaneData
     for id in graph.sorted_lane_ids():
@@ -48,11 +48,11 @@ func _run() -> void:
     # This fixture injects cars instead of using try_spawn(). Preserve the
     # production invariant: each live car must count toward spawned_total.
     original.spawned_total = original.active_vehicles.size()
-    original.current_tick = 160
+    original.current_tick = 180
     if not Priority.occupies(inside, graph, node):
         _fail("fixture did not occupy conflict zone")
         return
-    var before: Dictionary = Priority.disposition(waiting, graph, original.active_vehicles, 160)
+    var before: Dictionary = Priority.disposition(waiting, graph, original.active_vehicles, 180)
     if before.get("reason") != "zone_occupied":
         _fail("occupied junction did not hold green cross-traffic")
         return
@@ -82,7 +82,7 @@ func _run() -> void:
     if not resumed.restore(saved):
         _fail("occupied crossing failed JSON restoration")
         return
-    if resumed.active_vehicles.size() != 2 or resumed.current_tick != 160:
+    if resumed.active_vehicles.size() != 2 or resumed.current_tick != 180:
         _fail("restored car slots or clock changed")
         return
     var restored_inside: CivicVehicleAgent = resumed.active_vehicles[0]
@@ -103,21 +103,22 @@ func _run() -> void:
     if Priority.occupies(restored_inside, graph, node):
         _fail("crossing ownership remained after clearance")
         return
-    if Priority.disposition(restored_waiting, graph, resumed.active_vehicles, 160).get("yield", true):
+    if Priority.disposition(restored_waiting, graph, resumed.active_vehicles, 180).get("yield", true):
         _fail("restored waiting car did not receive right of way after clearance")
         return
     var lights := Lights.new() as CivicOuterTrafficLights
     next_stage.add_child(lights)
-    if lights.head_count() != 96:
-        _fail("outer signal heads missing at city nodes")
+    if lights.head_count() != 6:
+        _fail("expected only six heads across two arterial T junctions")
         return
-    for tick in [0, 119, 120, 159, 160, 279, 280, 319, 320, 439, 440, 479, 480, 599, 600, 639]:
+    for tick in [0, 119, 120, 139, 140, 179, 180, 299, 300, 319, 320, 359, 360, 539]:
         lights.sync_tick(tick)
-        if lights.displayed_aspect("N") != Priority.aspect("N", tick) or lights.displayed_aspect("E") != Priority.aspect("E", tick) or lights.displayed_aspect("S") != Priority.aspect("S", tick) or lights.displayed_aspect("W") != Priority.aspect("W", tick):
-            _fail("visual lamps diverged from junction priority on tick " + str(tick))
-            return
+        for direction in ["N", "E", "S"]:
+            if lights.displayed_aspect(direction, node) != Priority.aspect_at(node, direction, tick):
+                _fail("visual lamps diverged from junction priority on tick " + str(tick))
+                return
     lights.sync_tick(int((saved as Dictionary)["current_tick"]))
-    if lights.displayed_tick != resumed.current_tick or lights.displayed_aspect("E") != "green":
+    if lights.displayed_tick != resumed.current_tick or lights.displayed_aspect("E", node) != "green":
         _fail("restored clock did not recover visible signal phase")
         return
     next_stage.queue_free()
@@ -141,3 +142,4 @@ func _make_car(spawner: CivicTrafficSpawner, graph: CivicRoadGraph, lane: CivicL
 func _fail(reason: String) -> void:
     push_error(reason)
     quit(1)
+

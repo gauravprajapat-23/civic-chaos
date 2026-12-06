@@ -187,3 +187,4 @@ func _run() -> void:
 func _fail(reason: String) -> void:
     push_error(reason)
     quit(1)
+

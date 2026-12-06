@@ -4,12 +4,12 @@ extends RefCounted
 ## Pure fixed-tick policy: no reservations to desynchronise on F5/F9.
 ## A single vehicle may commit to a node's conflict zone at a time.
 ## Existing vehicle footprint sweeps still handle physical collision.
-const Grid = preload("res://scripts/world/city_road_layout.gd")
 const LocalRules = preload("res://scripts/traffic/junction_priority_rules.gd")
 const Network = preload("res://scripts/world/city_network_definition.gd")
 const GREEN_TICKS: int = 120
 const CLEARANCE_TICKS: int = 40
 const PERIOD_TICKS: int = 4 * (GREEN_TICKS + CLEARANCE_TICKS)
+const AMBER_TICKS: int = 20
 const STOP_LINE_M: float = 5.0
 const EXIT_CLEARANCE_M: float = 7.0
 ## Extra space after the conflict zone so incoming cars do not get trapped
@@ -25,22 +25,9 @@ static func junction_for_lane(lane: CivicLaneData) -> Vector3:
     var end: Vector3 = lane.centerline[lane.centerline.size() - 1]
     if absf(end.x) <= 0.05 and absf(end.z) <= 0.05:
         return Vector3(INF, 0.0, INF)
-    # WORLD-002D: the new neighborhood bend is not on a legacy grid
-    # axis. Treat its canonical node as controlled rather than
-    # granting unsignalized traffic unlimited conflict-zone access.
-    if not _on_axis(end.x) or not _on_axis(end.z):
-        for node in Network.nodes():
-            if str(node.get("id", "")).begins_with("world002:") and (
-                    (node["position"] as Vector3).distance_to(end) <= 0.05):
-                return Vector3(end.x, 0.0, end.z)
+    if LocalRules.classification(end).is_empty():
         return Vector3(INF, 0.0, INF)
     return Vector3(end.x, 0.0, end.z)
-
-static func _on_axis(value: float) -> bool:
-    for coordinate in Grid.coordinates():
-        if absf(value - coordinate) <= 0.05:
-            return true
-    return false
 
 static func is_controlled(lane: CivicLaneData) -> bool:
     var junction: Vector3 = junction_for_lane(lane)
@@ -79,6 +66,24 @@ static func aspect(approach: String, tick: int) -> String:
         return "green"
     return "red"
 
+## Only arms physically attached to an arterial junction receive a phase.
+## Other nodes have no timer at all. Stable offsets ease synchronized stops.
+static func aspect_at(junction: Vector3, approach: String, tick: int) -> String:
+    if not LocalRules.is_outer_signal(junction):
+        return "unsignalized"
+    var arms: PackedStringArray = LocalRules.signal_arms(junction)
+    var index: int = arms.find(approach)
+    if tick < 0 or index < 0:
+        return "red"
+    var slot_length: int = GREEN_TICKS + AMBER_TICKS + CLEARANCE_TICKS
+    var phase: int = (tick + LocalRules.signal_offset(junction)) % (arms.size() * slot_length)
+    if int(phase / slot_length) != index:
+        return "red"
+    var in_slot: int = phase % slot_length
+    if in_slot < GREEN_TICKS:
+        return "green"
+    return "amber" if in_slot < GREEN_TICKS + AMBER_TICKS else "red"
+
 static func _same_node(a: Vector3, b: Vector3) -> bool:
     return absf(a.x - b.x) <= 0.05 and absf(a.z - b.z) <= 0.05
 
@@ -106,20 +111,7 @@ static func occupies(vehicle: CivicVehicleAgent, graph: CivicRoadGraph, junction
 ## checkpoint replay and the original 7 m conflict-zone clearance rule.
 ## A route ending at this intersection may leave the city normally.
 static func exit_available(vehicle: CivicVehicleAgent, cars: Array[CivicVehicleAgent]) -> bool:
-    if vehicle == null or not vehicle.active or vehicle.route.is_empty():
-        return false
-    var next_index: int = vehicle.current_route_index + 1
-    if next_index >= vehicle.route.size():
-        return true
-    var outgoing_id: int = vehicle.route[next_index]
-    for other in cars:
-        if other == null or other == vehicle or not other.active or other.route.is_empty():
-            continue
-        if other.current_route_index < 0 or other.current_route_index >= other.route.size():
-            continue
-        if other.route[other.current_route_index] == outgoing_id and other.lane_distance_m < OUTBOUND_QUEUE_CLEARANCE_M:
-            return false
-    return true
+    return LocalRules.exit_available(vehicle, cars)
 
 ## The winner for a free approach is the car nearest its stop line;
 ## ties break by stable lane ID then saved fleet array order. The array is
@@ -137,10 +129,9 @@ static func disposition(vehicle: CivicVehicleAgent, graph: CivicRoadGraph, cars:
     var stop_line: float = maxf(0.0, lane.length_m() - STOP_LINE_M)
     if vehicle.lane_distance_m > stop_line + COMMITTED_EPSILON_M:
         return {"controlled": true, "yield": false, "reason": "already_entered"}
-    var priority_t: bool = LocalRules.is_priority_t(junction)
-    # The selected residential three-arm node has a yield sign, not a
-    # clock-controlled signal. All other nodes retain existing red phases.
-    if not priority_t and aspect(approach_for_lane(lane), tick) != "green":
+    var kind: String = LocalRules.classification(junction)
+    var uses_signal: bool = LocalRules.is_outer_signal(junction)
+    if uses_signal and aspect_at(junction, approach_for_lane(lane), tick) != "green":
         return {"controlled": true, "yield": true, "reason": "red_or_clearance"}
 
     for other in cars:
@@ -154,10 +145,12 @@ static func disposition(vehicle: CivicVehicleAgent, graph: CivicRoadGraph, cars:
     # exits may proceed instead of repeatedly losing to this queued car.
     if not exit_available(vehicle, cars):
         return {"controlled": true, "yield": true, "reason": "outbound_blocked"}
-    if priority_t:
-        if not LocalRules.first_entrant(vehicle, lane, cars, graph, junction):
-            return {"controlled": true, "yield": true, "reason": "priority_t_yield"}
-        return {"controlled": true, "yield": false, "reason": "priority_t_granted"}
+    if not uses_signal:
+        var prefix: String = "priority_t" if kind == LocalRules.PRIORITY_T else (
+            "bend" if kind == Network.BEND else "local_priority")
+        var admitted: bool = LocalRules.first_entrant(vehicle, lane, cars, graph, junction)
+        return {"controlled": true, "yield": not admitted,
+            "reason": prefix + ("_granted" if admitted else "_yield")}
 
     var own_gap: float = stop_line - vehicle.lane_distance_m
     var own_index: int = cars.find(vehicle)
@@ -172,7 +165,7 @@ static func disposition(vehicle: CivicVehicleAgent, graph: CivicRoadGraph, cars:
         var other_lane: CivicLaneData = graph.get_lane(other.route[other.current_route_index])
         if not is_controlled(other_lane) or not _same_node(junction_for_lane(other_lane), junction):
             continue
-        if aspect(approach_for_lane(other_lane), tick) != "green":
+        if aspect_at(junction, approach_for_lane(other_lane), tick) != "green":
             continue
         if not exit_available(other, cars):
             continue

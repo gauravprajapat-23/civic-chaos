@@ -1,5 +1,5 @@
 extends SceneTree
-## WORLD-002D: test the *new* non-grid intersection is actually controlled,
+## WORLD-002D: the off-grid bend protects conflicts without an invisible signal,
 ## preserves tick-deterministic right-of-way and lets existing routes survive.
 const Builder = preload("res://scripts/world/junction_builder.gd")
 const Priority = preload("res://scripts/traffic/outer_intersection_priority.gd")
@@ -39,13 +39,13 @@ func _run() -> void:
         "new non-grid junction is not protected by outer priority policy")
     _check(Priority.junction_for_lane(inbound_a).distance_to(Connector.JUNCTION) < 0.05,
         "outer junction snapped to wrong road node")
-    _check(LocalRules.classification(Connector.JUNCTION) == "legacy_outer_controlled",
+    _check(LocalRules.classification(Connector.JUNCTION) == "bend",
         "interior bend classification must use deterministic outer conflict gate")
 
     var car_a := _car(inbound_a, 7.0)
     var car_b := _car(inbound_b, 7.0)
     var cars: Array[CivicVehicleAgent] = [car_a, car_b]
-    # At most one approach may be green, including all-red clearance.
+    # At most one approach may enter, independent of the old clock phases.
     var allowed: int = 0
     for tick in range(Priority.PERIOD_TICKS):
         var a: Dictionary = Priority.disposition(car_a, graph, cars, tick)
@@ -57,7 +57,8 @@ func _run() -> void:
             _check(false, "two conflicting vehicles got simultaneous access")
             break
         allowed += admitting
-    _check(allowed > 0, "both approaches starved for an entire conflict cycle")
+    _check(allowed == Priority.PERIOD_TICKS,
+        "an unoccupied bend incorrectly imposed timed red phases")
     var replay_a: Dictionary = Priority.disposition(car_a, graph, cars, 1)
     Priority.disposition(car_a, graph, cars, 240)
     _check(Priority.disposition(car_a, graph, cars, 1) == replay_a,

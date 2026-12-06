@@ -16,7 +16,7 @@ const LANE_FIRST: int = 1000
 
 static func nodes() -> Array[Dictionary]:
     return [{"id": CONNECTOR_ID, "position": JUNCTION,
-        "junction_form": "corner", "junction_type": "legacy_outer_controlled"}]
+        "junction_form": "corner", "junction_type": "bend"}]
 
 static func road_definitions() -> Array[Dictionary]:
     var result: Array[Dictionary] = []
