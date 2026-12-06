@@ -3,6 +3,8 @@ extends Resource
 ## Directed lane centerline and outgoing legal connections.
 ## All geometry uses global world coordinates in metres.
 
+## Previous world revision only; unset on unchanged streets or noncity fixtures.
+var previous_length_m: float = 0.0
 @export var lane_id: int = -1
 @export var centerline: PackedVector3Array = PackedVector3Array()
 @export var next_lane_ids: PackedInt32Array = PackedInt32Array()

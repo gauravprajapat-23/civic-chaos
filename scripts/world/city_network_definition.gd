@@ -12,6 +12,9 @@ const NeighborhoodLink = preload("res://scripts/world/world_002_neighborhood_con
 const SCHEMA_VERSION: int = 1
 const LEGACY_LANE_BASE: int = 100
 const FUTURE_LANE_BASE: int = 1000
+const NW_JUNCTION_ID: String = "1:1"
+const NW_LEGACY_POSITION := Vector3(-46.0, 0.0, -46.0)
+const NW_STAGGERED_POSITION := Vector3(-60.0, 0.0, -55.0)
 const MAIN_JUNCTION_ID: String = "2:2"
 const SIGNALIZED: String = "signalized"
 const OUTER_SIGNALS := {"0:2": 0, "4:2": 290}
@@ -22,7 +25,12 @@ const COLLECTOR: String = "collector"
 const MARKET: String = "market"
 
 ## Stable node keys are legacy grid indexes, not array iteration positions.
-static func nodes() -> Array[Dictionary]:
+static func _node_position(coordinates: Array[float], x: int, z: int, staggered: bool) -> Vector3:
+    if staggered and x == 1 and z == 1:
+        return NW_STAGGERED_POSITION
+    return Vector3(coordinates[x], 0.0, coordinates[z])
+
+static func nodes(staggered: bool = true) -> Array[Dictionary]:
     var result: Array[Dictionary] = []
     var axes: Array[float] = Layout.coordinates()
     for xi in range(axes.size()):
@@ -47,7 +55,7 @@ static func nodes() -> Array[Dictionary]:
             if key == MAIN_JUNCTION_ID or OUTER_SIGNALS.has(key):
                 kind = SIGNALIZED
             result.append({"id": key,
-                "position": Vector3(axes[xi], 0.0, axes[zi]),
+                "position": _node_position(axes, xi, zi, staggered),
                 "junction_form": form, "junction_type": kind,
                 "priority_axis": priority_axis if kind in [PRIORITY, PRIORITY_T] else "",
                 "signal_offset": int(OUTER_SIGNALS.get(key, 0))})
@@ -57,24 +65,29 @@ static func nodes() -> Array[Dictionary]:
 ## Each edge is an undirected physical street with TWO directed lane IDs.
 ## Order is intentionally x -> z -> (x+1, z) then (x, z+1), matching
 ## CivicJunctionBuilder's pre-WORLD-001A stable lane allocation exactly.
-static func roads() -> Array[Dictionary]:
+static func roads(staggered: bool = true) -> Array[Dictionary]:
     var result: Array[Dictionary] = []
     var axes: Array[float] = Layout.coordinates()
     var lane_id: int = LEGACY_LANE_BASE
     for xi in range(axes.size()):
         for zi in range(axes.size()):
-            var here := Vector3(axes[xi], 0.0, axes[zi])
+            var here: Vector3 = _node_position(axes, xi, zi, staggered)
+            var old_here: Vector3 = _node_position(axes, xi, zi, false)
             for neighbor in [Vector2i(xi + 1, zi), Vector2i(xi, zi + 1)]:
                 if neighbor.x >= axes.size() or neighbor.y >= axes.size():
                     continue
-                var there := Vector3(axes[neighbor.x], 0.0, axes[neighbor.y])
-                var challenge: bool = Layout.is_challenge_segment(here, there)
+                var there: Vector3 = _node_position(axes, neighbor.x, neighbor.y, staggered)
+                var old_there: Vector3 = _node_position(axes, neighbor.x, neighbor.y, false)
+                var challenge: bool = Layout.is_challenge_segment(old_here, old_there)
+                var moved: bool = here != old_here or there != old_there
                 var organic_pilot: bool = Organic.is_pilot(here, there)
                 var world_002_curve: bool = EastCurves.is_curve(here, there)
                 result.append({"id": "road:%d" % lane_id,
                     "from_node": "%d:%d" % [xi, zi],
                     "to_node": "%d:%d" % [neighbor.x, neighbor.y],
                     "start": here, "end": there,
+                    "legacy_start": old_here, "legacy_end": old_there,
+                    "nw_staggered": moved,
                     "centerline": Organic.centerline() if organic_pilot else (
                         EastCurves.centerline(here, there) if world_002_curve else
                         PackedVector3Array([here, there])),
@@ -88,7 +101,7 @@ static func roads() -> Array[Dictionary]:
                     "challenge": challenge,
                     "vehicle_access": true})
                 lane_id += 2
-    # Append only: retain all 40 old road IDs/ordering/geometry for saves.
+    # Append only: retain all 40 old road IDs and ordering for saves.
     result.append_array(NeighborhoodLink.road_definitions())
     return result
 
