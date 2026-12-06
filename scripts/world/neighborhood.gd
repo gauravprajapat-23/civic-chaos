@@ -11,6 +11,7 @@ const World002Layout = preload("res://scripts/world/world_002_building_layout.gd
 const World002Facades = preload("res://scripts/world/world_002_facade_identity.gd")
 const South = preload("res://scripts/world/world_005_south_riverfront.gd")
 const NorthYard = preload("res://scripts/world/world_003_north_yard.gd")
+const CityInfill = preload("res://scripts/world/city_block_infill.gd")
 const World002Spaces = preload("res://scripts/world/world_002_public_spaces.gd")
 const World002Curves = preload("res://scripts/world/world_002_road_curves.gd")
 const NeighborhoodLink = preload("res://scripts/world/world_002_neighborhood_connector.gd")
@@ -67,6 +68,8 @@ func rebuild() -> void:
     Details.build(self)
     # WORLD-002B: visual-only public spaces in validated empty blocks.
     World002Spaces.build(self)
+    if CityRoadLayout.valid_district_dimensions(district_extent, road_width):
+        CityInfill.build(self)
     # Paint individual zebra stripes instead of a single white slab.
     var crossing_material := _material(Color(0.96, 0.96, 0.91))
     for arm in range(4):

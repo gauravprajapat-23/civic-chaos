@@ -431,7 +431,7 @@ func register_impact(speed_mps: float) -> void:
             clampf(speed_mps / 14.0, 0.0, 1.0))
 
 func update_ride_visuals(steer: float, signed_speed: float,
-        delta: float, accepted_distance: float) -> void:
+        delta: float, accepted_distance: float, service_braking: bool = false) -> void:
     if not is_instance_valid(_visual_rig) or delta <= 0.0:
         return
     var speed_ratio: float = clampf(absf(signed_speed) / 9.0, 0.0, 1.0)
@@ -449,8 +449,8 @@ func update_ride_visuals(steer: float, signed_speed: float,
         bank, minf(1.0, delta * 5.5))
     # VEHICLE-RIDE-05D: visual brake-dive and rebound, always below a
     # mild arcade limit. Do not change root physics or tire collision.
-    var braking: bool = absf(signed_speed) > 0.3 and (
-        absf(accepted_distance) < absf(signed_speed) * delta * 0.45)
+    var braking: bool = absf(signed_speed) > 0.3 and (service_braking or (
+        absf(accepted_distance) < absf(signed_speed) * delta * 0.45))
     var target_pitch: float = (-0.045 if braking else 0.0) - (
         _impact_compression * 0.065)
     _visual_rig.rotation.x = lerpf(_visual_rig.rotation.x,

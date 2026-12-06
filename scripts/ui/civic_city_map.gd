@@ -13,6 +13,7 @@ const RoadLayout = preload("res://scripts/world/city_road_layout.gd")
 const CityNetwork = preload("res://scripts/world/city_network_definition.gd")
 const MapRoutes = preload("res://scripts/ui/civic_map_routes.gd")
 const LivingZones = preload("res://scripts/world/living_city_zones.gd")
+const Garden = preload("res://scripts/world/world_006_community_garden.gd")
 const South = preload("res://scripts/world/world_005_south_riverfront.gd")
 const NorthYard = preload("res://scripts/world/world_003_north_yard.gd")
 const EXTENT: float = RoadLayout.EXTENT_M
@@ -404,7 +405,8 @@ func _navigation_goal() -> Dictionary:
     if zone_index >= 0 and zone_index < LivingZones.LOCATIONS.size():
         var zone: Dictionary = LivingZones.LOCATIONS[zone_index]
         return {"has_target": true, "target": zone["position"], "title": zone["title"],
-            "on_foot": bool(zone.get("on_foot", false)), "arrival": zone.get("arrival", zone["position"])}
+            "on_foot": bool(zone.get("on_foot", false)), "arrival": zone.get("arrival", zone["position"]),
+            "walk_hint": str(zone.get("walk_hint", ""))}
     var target: Variant = mission_state.get("target", null)
     if bool(mission_state.get("has_target", false)) and target is Vector3:
         return {"has_target": true, "target": target, "title": str(mission_state.get("title", "Active mission"))}
@@ -420,9 +422,8 @@ func _update_route() -> void:
             navigation_label.text = "No location selected. Choose a landmark to explore."
         elif bool(destination.get("on_foot", false)):
             navigation_label.text = "%s  |  On foot via either north gate" % str(destination["title"])
-        elif bool(route_state.get("ok", false)) and destination.get("arrival", destination["target"]) != destination["target"]:
-            navigation_label.text = "%s  |  Road to the south district: %d m  |  Then follow the dashed footpath" % [
-                str(destination["title"]), int(roundf(float(route_state["distance_m"])))]
+        elif not str(destination.get("walk_hint", "")).is_empty():
+            navigation_label.text = "%s  |  %s" % [str(destination["title"]), str(destination["walk_hint"])]
         elif bool(route_state.get("ok", false)):
             navigation_label.text = "%s  |  Road route: %d m  |  Direct: %d m" % [
                 str(destination["title"]), int(roundf(float(route_state["distance_m"]))),
@@ -651,7 +652,9 @@ func _draw_north_footpaths(canvas: Control, area: Rect2, small: bool) -> void:
         canvas.draw_dashed_line(a, b, Color("#bd9f74"), 2.0 if small else 3.2, 6.0)
 
 func _draw_south_footpaths(canvas: Control, area: Rect2, small: bool) -> void:
-    for path in South.paths():
+    var walks: Array[PackedVector3Array] = South.paths()
+    walks.append_array(Garden.paths())
+    for path in walks:
         for i in range(1,path.size()):
             var a: Vector2 = minimap_project(path[i-1], player_position, player_forward, area) if small else exploration_view_project(path[i-1], area, map_center, map_zoom)
             var b: Vector2 = minimap_project(path[i], player_position, player_forward, area) if small else exploration_view_project(path[i], area, map_center, map_zoom)

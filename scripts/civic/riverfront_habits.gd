@@ -10,6 +10,8 @@ const Target = preload("res://scripts/civic/riverfront_habit_target.gd")
 const CharacterArt = preload("res://scripts/rendering/low_poly_character.gd")
 const PARK_EVENT: String = "riverfront_habits:recycled_can"
 const MALL_EVENT: String = "riverfront_habits:waited_turn"
+# Keep the atrium's central city-to-waterfront corridor clear.
+const MALL_QUEUE_SHIFT := Vector3(3.65,0,0)
 const MAX_REACH: float = 3.0
 const WAIT_RADIUS: float = 1.35
 const WAIT_TIME: float = 3.2
@@ -227,11 +229,11 @@ func _bin(id: String, title: String, offset: Vector3, paint: Color) -> void:
     _box(bin, Vector3(0, 0.71, 0.334), Vector3(0.30, 0.19, 0.008), Color("#e5ebd1"))
 
 func _build_mall() -> void:
-    var wait := _target(_mall, "join", "JOIN QUEUE", Vector3(-1.6, 0, 0.6), Vector3(1.22, 0.28, 1.10), 1.04)
+    var wait := _target(_mall, "join", "JOIN QUEUE", MALL_QUEUE_SHIFT + Vector3(-1.6, 0, 0.6), Vector3(1.22, 0.28, 1.10), 1.04)
     _box(wait, Vector3(0, 0.015, 0), Vector3(1.20, 0.024, 1.09), Color("#315683"))
     for bar in [-0.18, 0.18]:
         _box(wait, Vector3(bar, 0.030, 0), Vector3(0.13, 0.010, 0.36), Color("#cbdaf2"))
-    var desk := _target(_mall, "desk", "SERVICE COUNTER", Vector3(0, 0, -2.8), Vector3(1.72, 1.14, 0.84), 1.46)
+    var desk := _target(_mall, "desk", "SERVICE COUNTER", MALL_QUEUE_SHIFT + Vector3(0, 0, -2.8), Vector3(1.72, 1.14, 0.84), 1.46)
     _box(desk, Vector3(0, 0.49, 0), Vector3(1.68, 0.98, 0.76), Color("#475b72"))
     _box(desk, Vector3(0, 1.03, 0), Vector3(1.82, 0.12, 0.90), Color("#dccfc0"))
     _box(desk, Vector3(-0.4, 1.21, -0.16), Vector3(0.32, 0.25, 0.12), Color("#252e36"))
@@ -243,9 +245,9 @@ func _build_mall() -> void:
 func _update_shopper(elapsed: float) -> void:
     if not is_instance_valid(_shopper):
         return
-    var start := Vector3(0, 0, -1.30)
-    var at_counter := Vector3(0, 0, -1.92)
-    var exit := Vector3(1.55, 0, 0.88)
+    var start := MALL_QUEUE_SHIFT + Vector3(0, 0, -1.30)
+    var at_counter := MALL_QUEUE_SHIFT + Vector3(0, 0, -1.92)
+    var exit := MALL_QUEUE_SHIFT + Vector3(1.55, 0, 0.88)
     var still: bool = elapsed >= 0.6 and elapsed <= 1.6
     if elapsed < 0.6:
         _shopper.position = start.lerp(at_counter, clampf(elapsed / 0.6, 0.0, 1.0))

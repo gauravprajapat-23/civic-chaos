@@ -9,6 +9,9 @@ const PALETTES := {
     "residential": [Color("#b3ad98"), Color("#807766"), Color("#545e53"), Color("#7f795a")],
     "civic": [Color("#aaa8a0"), Color("#73736c"), Color("#444d50"), Color("#6d715f")],
     "mixed": [Color("#9e8e80"), Color("#655951"), Color("#4c5559"), Color("#8d765d")],
+    "terrace": [Color("#cc9279"), Color("#c8bba4"), Color("#376063"), Color("#735c49")],
+    "warehouse": [Color("#827a70"), Color("#646b69"), Color("#343d47"), Color("#cb863d")],
+    "apartment": [Color("#809ca9"), Color("#c2c2ad"), Color("#374c65"), Color("#536e7d")],
 }
 
 static func wall_color(style: String, variant: int) -> Color:
@@ -97,24 +100,49 @@ static func detail_mesh(shape: Vector3, style: String, front: Vector3, variant: 
                 var span: float = minf(step * (0.60 if style == "residential" else 0.73), 1.65)
                 var glass: Color = Color("#394247").lightened(float(posmod(variant + row * 3 + column * 5, 7)) * 0.023)
                 _window(surface, at, tangent, normal, span, stone, glass)
-                if style == "residential" and forward and row == 0 and column % 2 == 0:
+                if forward and column % 2 == 0 and (style == "apartment" or (style == "residential" and row == 0)):
                     var balcony: Vector3 = at + normal * 0.23 - Vector3.UP * 0.73
                     _box(surface, balcony, _dimensions(normal, span * 1.18, 0.14, 0.46), stone)
                     _panel(surface, balcony + normal * 0.24 + Vector3.UP * 0.25, tangent,
                         normal, span * 1.10, 0.34, metal)
-    # Cap band plus restrained mechanical detail, keeping the skyline varied
-    # without stretching the drivable footprint or requiring new textures.
-    _box(surface, Vector3(0, roof_y + 0.10, 0), Vector3(shape.x + 0.22, 0.20, shape.z + 0.22), stone)
-    if style == "civic":
-        _box(surface, Vector3(0, roof_y + 0.40, -shape.z * 0.15),
-            Vector3(shape.x * 0.42, 0.69, shape.z * 0.38), stone.lightened(0.09))
-    else:
-        var side: float = -1.0 if posmod(variant, 2) == 0 else 1.0
-        _box(surface, Vector3(shape.x * side * 0.22, roof_y + 0.45, shape.z * 0.20),
-            Vector3(1.42, 0.70, 1.14), metal)
-        _box(surface, Vector3(shape.x * side * 0.22, roof_y + 0.83, shape.z * 0.20),
-            Vector3(1.52, 0.10, 1.24), metal.lightened(0.15))
+    # Different silhouettes stay in the same lightweight facade mesh.
+    _box(surface,Vector3(0,roof_y+0.10,0),Vector3(shape.x+0.22,0.20,shape.z+0.22),stone)
+    match style:
+        "terrace", "residential":
+            _pitched_roof(surface,shape,roof_y+0.18,accent)
+        "warehouse":
+            for bay in [-1,1]:
+                var at := Vector3(float(bay)*shape.x*0.24,roof_y+0.33,0.0)
+                _box(surface,at,Vector3(shape.x*0.42,0.36,shape.z*0.82),metal)
+                _box(surface,at+Vector3(0,0.29,0),Vector3(shape.x*0.30,0.22,shape.z*0.75),stone)
+        "civic":
+            _box(surface,Vector3(0,roof_y+0.40,-shape.z*0.10),Vector3(shape.x*0.65,0.6,shape.z*0.55),stone)
+            _box(surface,Vector3(0,roof_y+0.91,-shape.z*0.10),Vector3(shape.x*0.42,0.48,shape.z*0.40),stone.lightened(0.12))
+        "apartment":
+            _box(surface,Vector3(shape.x*0.14,roof_y+0.61,0),Vector3(shape.x*0.45,1.02,shape.z*0.61),metal)
+            _box(surface,Vector3(-shape.x*0.30,roof_y+0.49,shape.z*0.23),Vector3(1.5,0.78,1.45),accent)
+        _:
+            for sign_side in [-1,1]:
+                _box(surface,Vector3(0,roof_y+0.28,float(sign_side)*shape.z*0.45),Vector3(shape.x,0.31,0.32),accent)
     return surface.commit()
+
+static func _pitched_roof(surface: SurfaceTool, shape: Vector3, base: float, color: Color) -> void:
+    var w: float = shape.x*0.5+0.12
+    var d: float = shape.z*0.5+0.13
+    var rise: float = minf(2.1,w*0.48)
+    var length := Vector3.FORWARD*d
+    for side in [-1.0,1.0]:
+        var slope := Vector3(w*0.5,-rise*0.5*side,0)
+        var normal: Vector3 = slope.cross(length).normalized()
+        _quad(surface,Vector3(w*0.5*side,base+rise*0.5,0),slope,length,normal,color)
+        var end_normal := Vector3(0,0,side)
+        var tip := Vector3(0,base+rise,d*side)
+        var left := Vector3(w*side,base,d*side)
+        var right := Vector3(-w*side,base,d*side)
+        for vertex: Vector3 in [left,right,tip]:
+            surface.set_color(color.darkened(0.07))
+            surface.set_normal(end_normal)
+            surface.add_vertex(vertex)
 
 static func _entry(surface: SurfaceTool, origin: Vector3, tangent: Vector3, normal: Vector3,
         width: float, floor_y: float, style: String, stone: Color, metal: Color, accent: Color) -> void:
@@ -127,6 +155,13 @@ static func _entry(surface: SurfaceTool, origin: Vector3, tangent: Vector3, norm
     var canopy: float = minf(width * 0.70, 5.5 if style == "market" else 3.35)
     _box(surface, origin + normal * 0.24 + Vector3.UP * (floor_y + 2.48),
         _dimensions(normal, canopy, 0.16, 0.47), accent)
+    if style == "warehouse":
+        var bay: Vector3 = origin + Vector3.UP*(floor_y+1.35)
+        var bay_width: float = minf(3.8,width*0.65)
+        _panel(surface,bay + normal*0.032,tangent,normal,bay_width,2.55,metal)
+        for band in range(7):
+            _panel(surface,bay + normal*0.048 + Vector3.UP*(float(band)-3.0)*0.29,
+                tangent,normal,bay_width-0.14,0.035,stone)
     if style == "market" or style == "mixed":
         _panel(surface, origin + Vector3.UP * (floor_y + 2.77), tangent, normal,
             canopy, 0.37, metal)

@@ -1,6 +1,10 @@
 class_name CivicVehicleAgent
 extends Node3D
 ## Fixed-step lane follower with continuous centerline sampling.
+const STEERING_CHORD_M: float = 1.10
+const CORNER_LOOKAHEAD_M: float = 2.75
+const CAR_MAX_LATERAL_ACCEL_MPS2: float = 4.5
+const CORNER_MIN_SPEED_MPS: float = 4.7
 
 signal route_completed
 signal route_rejected(reason: String)
@@ -107,6 +111,8 @@ func advance_fixed(delta: float) -> void:
     var desired_speed: float = minf(minf(target_speed_mps, profile.maximum_speed_mps), lane.speed_limit_mps)
     if stop_requested:
         desired_speed = 0.0
+    elif desired_speed > CORNER_MIN_SPEED_MPS:
+        desired_speed = minf(desired_speed, _corner_speed_limit())
     # Brake before the final endpoint, without overshooting.
     if current_route_index == route.size() - 1:
         var remaining: float = maxf(0.0, lane.length_m() - lane_distance_m)
@@ -129,24 +135,36 @@ func advance_fixed(delta: float) -> void:
         if not people_clear or path_blocked:
             travel = 0.0
             next_speed = 0.0
+    var speed_before: float = speed_mps
     speed_mps = next_speed
     var visual_heading_before: float = rotation.y
+    var before_index: int = current_route_index
+    var before_distance: float = lane_distance_m
     _travel(travel)
     if active:
         _place_on_lane()
+    # Endpoint clamping can consume much less than the requested distance.
+    # Wheel travel and stuck feedback use the amount actually traversed.
+    var accepted_travel: float = lane_distance_m - before_distance
+    for passed_index in range(before_index, current_route_index):
+        var passed_lane := road_graph.get_lane(route[passed_index])
+        if passed_lane != null:
+            accepted_travel += passed_lane.length_m()
+    accepted_travel = maxf(0.0, accepted_travel)
     var visual_heading_change: float = wrapf(rotation.y - visual_heading_before, -PI, PI)
     var motion_details: Node = get_node_or_null("DetailVisuals")
     if motion_details != null and motion_details.has_method("update_motion_visuals"):
-        motion_details.call("update_motion_visuals", travel, visual_heading_change)
+        motion_details.call("update_motion_visuals", accepted_travel, visual_heading_change)
     # Brake lamps are cosmetic and never control vehicle movement. An
     # obstacle stop or explicit stop command illuminates rear lamps.
     var visual_details: Node = get_node_or_null("DetailVisuals")
     if visual_details != null and visual_details.has_method("set_braking"):
         visual_details.call("set_braking",
-            stop_requested or next_speed < 0.15 or desired_speed < 0.6)
+            stop_requested or speed_mps < 0.15 or desired_speed < 0.6 or
+            speed_before - speed_mps > 0.5 * delta)
     if is_instance_valid(feedback):
         if feedback.has_method("observe_displacement"):
-            feedback.call("observe_displacement", travel, delta, active, stop_requested)
+            feedback.call("observe_displacement", accepted_travel, delta, active, stop_requested)
         elif feedback.has_method("observe_vehicle"):
             feedback.call("observe_vehicle", speed_mps, active, stop_requested)
 
@@ -164,11 +182,10 @@ func _path_has_vulnerable_obstacle(travel: float) -> bool:
         return false
     var original_index := current_route_index
     var original_distance := lane_distance_m
-    var remaining := travel
     # Sample the swept path at sub-metre intervals, including turns.
     var samples: int = maxi(1, int(ceil(travel / 0.4)))
     for sample_index in range(1, samples + 1):
-        remaining = travel * float(sample_index) / float(samples)
+        var remaining: float = travel * float(sample_index) / float(samples)
         var index := original_index
         var distance := original_distance
         while index < route.size() - 1:
@@ -184,7 +201,7 @@ func _path_has_vulnerable_obstacle(travel: float) -> bool:
         var sampled_lane: CivicLaneData = road_graph.get_lane(route[index])
         if sampled_lane == null:
             return true
-        var location: Dictionary = sample_centerline(sampled_lane.centerline, distance + remaining)
+        var location: Dictionary = _sample_route_pose(index, distance + remaining)
         var tangent: Vector3 = location["tangent"]
         var heading := atan2(-tangent.x, -tangent.z)
         var basis := Basis(Vector3.UP, heading)
@@ -317,11 +334,58 @@ func _place_on_lane() -> void:
     var lane := road_graph.get_lane(route[current_route_index])
     if lane == null:
         return
-    var sampled := sample_centerline(lane.centerline, lane_distance_m)
+    var sampled := _sample_route_pose(current_route_index, lane_distance_m)
     global_position = sampled["position"]
     var tangent: Vector3 = sampled["tangent"]
     if tangent.length_squared() > 0.001:
         rotation.y = atan2(-tangent.x, -tangent.z)
+
+## Smooth only heading along the authoritative route; position, chainage,
+## traffic IDs and checkpoints are unchanged. Collision previews use this same
+## transform rather than looking down a different tangent from the actual car.
+func _sample_route_pose(index: int, distance: float) -> Dictionary:
+    var sampled := _sample_route_offset(index, distance)
+    var ahead: Vector3 = _sample_route_offset(index, distance + STEERING_CHORD_M)["position"]
+    var behind: Vector3 = _sample_route_offset(index, distance - STEERING_CHORD_M)["position"]
+    var chord: Vector3 = ahead - behind
+    chord.y = 0.0
+    if chord.length_squared() > 0.001:
+        sampled["tangent"] = chord.normalized()
+    return sampled
+
+func _sample_route_offset(index: int, distance: float) -> Dictionary:
+    var i: int = index
+    var at: float = distance
+    while at < 0.0 and i > 0:
+        var previous := road_graph.get_lane(route[i - 1])
+        if previous == null:
+            break
+        at += previous.length_m()
+        i -= 1
+    var lane := road_graph.get_lane(route[i])
+    while lane != null and i < route.size() - 1:
+        var length: float = lane.length_m()
+        if at <= length:
+            break
+        var next := road_graph.get_lane(route[i + 1])
+        if next == null:
+            break
+        at -= length
+        i += 1
+        lane = next
+    return sample_centerline(lane.centerline, at) if lane != null else {
+        "position": global_position, "tangent": -global_basis.z
+    }
+
+func _corner_speed_limit() -> float:
+    var here_tangent: Vector3 = _sample_route_pose(current_route_index, lane_distance_m)["tangent"]
+    var ahead_tangent: Vector3 = _sample_route_pose(current_route_index, lane_distance_m + CORNER_LOOKAHEAD_M)["tangent"]
+    var yaw_change: float = acos(clampf(here_tangent.dot(ahead_tangent), -1.0, 1.0))
+    if yaw_change < 0.16:
+        return INF
+    var curvature: float = yaw_change / CORNER_LOOKAHEAD_M
+    return maxf(CORNER_MIN_SPEED_MPS, minf(
+        sqrt(CAR_MAX_LATERAL_ACCEL_MPS2 / curvature), profile.turn_rate_radians / curvature))
 
 static func sample_centerline(points: PackedVector3Array, distance: float) -> Dictionary:
     if points.size() < 2:

@@ -30,6 +30,7 @@ const DispatchBoard = preload("res://scripts/ui/free_roam_dispatch_board.gd")
 const MasterHudLayout = preload("res://scripts/core/master_hud_layout.gd")
 const CallServiceResponse = preload("res://scripts/civic/call_service_response.gd")
 const LivingExploration = preload("res://scripts/world/living_city_exploration.gd")
+const CommunityGarden = preload("res://scripts/world/world_006_community_garden.gd")
 const RiverfrontDriving = preload("res://scripts/civic/riverfront_driving.gd")
 const RiverfrontHabits = preload("res://scripts/civic/riverfront_habits.gd")
 const VolunteerProgression = preload("res://scripts/civic/volunteer_progression.gd")
@@ -108,6 +109,7 @@ func _bind_key(action: StringName, keycode: Key) -> void:
         InputMap.action_add_event(action, event)
 
 func _ready() -> void:
+    CommunityGarden.build(get_node_or_null("Neighborhood") as Node3D)
     player.interaction_message.connect(_on_interaction_message)
     player.riding_changed.connect(_on_player_riding_changed)
     lifecycle.lifecycle_message.connect(_on_interaction_message)

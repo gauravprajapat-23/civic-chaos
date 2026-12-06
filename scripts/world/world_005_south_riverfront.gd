@@ -10,6 +10,10 @@ const WEST_KEY := "world005:southwest"
 const EAST_KEY := "world005:southeast"
 const PARK_ACTION := Vector3(-22.0, 0.12, 173.0)
 const MALL_ACTION := Vector3(22.0, 0.12, 176.0)
+const NORTH_MALL_APPROACH := Vector3(22, 0, 153.5)
+const NORTH_PARK_APPROACH := Vector3(-22, 0, 153.5)
+const NORTH_MALL_DOOR := Vector3(22, 0, 162.0)
+const NORTH_PARK_GATE := Vector3(-22, 0, 157.7)
 const PRACTICE_CROSSING := Vector3(-12.0, 0.04, 205.0)
 const TRAINING_BAY := Vector3(22.0, 0.05, 209.75)
 const TRAINING_BAY_SIZE := Vector2(4.75, 2.23)
@@ -70,7 +74,9 @@ static func paths() -> Array[PackedVector3Array]:
         PackedVector3Array([WEST_ARRIVAL, Vector3(-40.5,0,199.5), Vector3(-22,0,199.5), Vector3(-22,0,191), PARK_ACTION]),
         PackedVector3Array([EAST_ARRIVAL, Vector3(40.5,0,199.5), Vector3(22,0,199.5), Vector3(22,0,188), MALL_ACTION]),
         PackedVector3Array([Vector3(-40.5,0,122), Vector3(-40.5,0,199.5), Vector3(40.5,0,199.5), Vector3(40.5,0,122)]),
-        PackedVector3Array([Vector3(-31.5,0,163), Vector3(-13.5,0,163), Vector3(-13.5,0,187), Vector3(-31.5,0,187), Vector3(-31.5,0,163)])
+        PackedVector3Array([Vector3(-31.5,0,163), Vector3(-13.5,0,163), Vector3(-13.5,0,187), Vector3(-31.5,0,187), Vector3(-31.5,0,163)]),
+        PackedVector3Array([Vector3(-40.5,0,153.5),NORTH_PARK_APPROACH,NORTH_PARK_GATE,PARK_ACTION]),
+        PackedVector3Array([Vector3(40.5,0,153.5),NORTH_MALL_APPROACH,NORTH_MALL_DOOR,MALL_ACTION])
     ]
 
 static func _paint(color: String, illuminated: bool = false) -> StandardMaterial3D:
@@ -183,6 +189,13 @@ static func build(parent: Node3D) -> void:
             var top: float = 0.041 + float(path_id-2)*0.005 + float(i)*0.0011
             _flat_strip(group,"DistrictWalk_%d_%d" % [path_id,i],walk[i-1],walk[i],
                 2.8,top,path,true,0.19)
+    for index in [4,5]:
+        var city_walk: PackedVector3Array = paths()[index]
+        for point in range(1,city_walk.size()-1):
+            _flat_strip(group,"CitySideApproach_%d_%d" % [index,point],city_walk[point-1],city_walk[point],
+                4.0,0.043+float(point)*0.003,path,true,0.2)
+        if index == 4:
+            _flat_strip(group,"GardenNorthWalk",NORTH_PARK_GATE,PARK_ACTION,3.8,0.048,path,true,0.18)
     for x in [-22.0,22.0]:
         # On the south edge there is enough room to pull over without
         # blocking the main road or crossing the walk from curb to entrance.
@@ -287,7 +300,7 @@ static func _build_park(parent: Node3D, turf: StandardMaterial3D, paving: Standa
     _box(park,"RainGardenWater",Vector3(-29,0.36,171.5),Vector3(3.3,0.025,3.68),water)
     # Retaining planters frame the paths without obstructing the wide gate.
     for position in [Vector3(-35.8,0,162),Vector3(-35.8,0,187.4),
-            Vector3(-8.4,0,161.8),Vector3(-8.4,0,189.8),Vector3(-23,0,156.3)]:
+            Vector3(-8.4,0,161.8),Vector3(-8.4,0,189.8),Vector3(-28.4,0,156.3)]:
         var index: int = park.get_child_count()
         _box(park,"PlantGarden_%d" % index,position+Vector3.UP*0.14,Vector3(1.55,0.28,2.9),stone,true)
         for i in [-1,0,1]:
@@ -305,6 +318,10 @@ static func _build_park(parent: Node3D, turf: StandardMaterial3D, paving: Standa
     _box(park,"PavilionRoof",Vector3(-17,2.70,166),Vector3(5.3,0.21,3.6),wood)
     for x in [-19.2,-14.8]:
         _box(park,"PavilionPost_%d" % int(x),Vector3(x,1.33,164.6),Vector3(0.28,2.7,0.28),wood,true)
+    _box(park,"GardenNorthHeader",Vector3(-22,2.6,157.7),Vector3(5.8,0.55,0.23),_paint("#314c41"))
+    _label(park,"GardenNorthLabel","RAIN GARDEN",Vector3(-22,2.61,157.56),0.0068,PI)
+    for x in [-24.65,-19.35]:
+        _box(park,"GardenNorthPost_%d" % int(x),Vector3(x,1.20,157.7),Vector3(0.30,2.42,0.30),stone,true)
     _box(park,"ParkActivityFloor",Vector3(-22,-0.02,173),Vector3(4.7,0.11,5.6),paving,true)
 
 static func _build_mall(parent: Node3D, concrete: StandardMaterial3D,
@@ -320,7 +337,13 @@ static func _build_mall(parent: Node3D, concrete: StandardMaterial3D,
     var oak := _paint("#946d4c")
     _box(mall,"MallLobbyFloor",Vector3(22,-0.005,175.3),Vector3(31.4,0.10,26.4),paving,true)
     _box(mall,"AtriumRoof",Vector3(22,6.4,175),Vector3(31.8,0.45,27),concrete,true)
-    _box(mall,"RearWall",Vector3(22,3.07,162.0),Vector3(30.3,6.2,0.42),cream,true)
+    # City-side opening sits on the approach axis instead of behind a solid wall.
+    for x in [12.8,31.2]:
+        _box(mall,"CityEntranceWing_%d" % int(x),Vector3(x,3.07,162.0),Vector3(11.9,6.2,0.42),cream,true)
+    _box(mall,"CityEntranceLintel",Vector3(22,5.34,162.0),Vector3(6.75,1.66,0.42),blue,true)
+    _box(mall,"CityEntranceCanopy",Vector3(22,3.84,160.7),Vector3(8.7,0.20,3.0),dark)
+    _box(mall,"CityEntryThreshold",Vector3(22,-0.004,161.6),Vector3(6.5,0.085,1.4),paving,true)
+    _label(mall,"CityEntranceName","STATION MALL  •  OPEN",Vector3(22,4.77,161.72),0.0079,PI)
     for x in [7.0,37.0]:
         _box(mall,"SideWall_%d" % int(x),Vector3(x,3.07,175.0),Vector3(0.42,6.2,26.2),cream,true)
         _box(mall,"OuterWallBand_%d" % int(x),Vector3(x,4.8,175.15),Vector3(0.55,1.1,26.5),dark)
@@ -362,5 +385,5 @@ static func _build_mall(parent: Node3D, concrete: StandardMaterial3D,
         _label(mall,"ShopSign_%d" % name,"BOOKS & PRESS" if x<22 else "FOOD COURT",Vector3(x,2.71,171.44),0.0049)
         _box(mall,"AtriumSeat_%d" % name,Vector3(x+2.1 if x<22 else x-2.1,0.50,180.6),
             Vector3(1.85,0.34,0.73),oak,true)
-    _box(mall,"VisitorInfoCounter",Vector3(22,0.51,166.0),Vector3(4.7,1.05,1.2),blue,true)
-    _label(mall,"LobbyDirection","INFORMATION  •  SHOPS",Vector3(22,2.44,166.10),0.0057)
+    _box(mall,"VisitorInfoCounter",Vector3(28.4,0.51,166.0),Vector3(4.7,1.05,1.2),blue,true)
+    _label(mall,"LobbyDirection","INFORMATION  •  SHOPS",Vector3(28.4,2.44,166.72),0.0057)
