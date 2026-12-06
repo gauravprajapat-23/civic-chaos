@@ -44,6 +44,11 @@ func _run() -> void:
         var walk := PhysicsRayQueryParameters3D.create(Vector3(walking_x,1.10,Yard.SEAM+2.0),
             Vector3(walking_x,1.10,Yard.SEAM-2.0))
         _check(space.intersect_ray(walk).is_empty(), "head clearance through real pedestrian opening")
+    var upper_edge := PhysicsRayQueryParameters3D.create(Vector3(42,3.0,Yard.NORTH+2.0),
+        Vector3(42,3.0,Yard.NORTH-2.0))
+    var edge_hit: Dictionary = space.intersect_ray(upper_edge)
+    _check(not edge_hit.is_empty() and edge_hit["collider"].name == "NorthEndBoundary",
+        "jump-height guard at the true edge of the expanded world")
     _check(Zones.valid_layout(), "legacy and new discoveries remain off road")
     _check(Zones.nearby(Yard.MARKET_POI).has("north_arcade"), "market discovery stored at walkable site")
     _check(Zones.nearby(Yard.DEPOT_POI).has("north_depot"), "depot discovery stored at walkable site")

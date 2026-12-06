@@ -43,8 +43,11 @@ static func build(parent: Node3D) -> void:
     for side: float in [WEST, EAST]:
         _box(yard, "RetainingSide_%d" % int(side), Vector3(side,0.70,(NORTH+SEAM)*0.5),
             Vector3(0.35,1.50,SEAM-NORTH+0.40), Color("#71665a"), true)
+        _edge_guard(yard, "NorthSideBoundary_%d" % int(side),
+            Vector3(side,5.10,(NORTH+SEAM)*0.5),Vector3(0.35,7.30,SEAM-NORTH+0.40))
     _box(yard, "RetainingNorth", Vector3((WEST+EAST)*0.5,0.70,NORTH),
         Vector3(EAST-WEST,1.50,0.35), Color("#625c51"), true)
+    _edge_guard(yard, "NorthEndBoundary", Vector3((WEST+EAST)*0.5,5.10,NORTH),Vector3(EAST-WEST,7.30,0.35))
     var footpaths: Array[PackedVector3Array] = paths()
     for index in range(footpaths.size()):
         var points: PackedVector3Array = footpaths[index]
@@ -196,6 +199,19 @@ static func _roof_triangle(surface: SurfaceTool, a: Vector3, b: Vector3,
     for vertex: Vector3 in [a,c,b] if reverse else [a,b,c]:
         surface.set_normal(cross if reverse else -cross)
         surface.add_vertex(vertex)
+
+static func _edge_guard(parent: Node3D, label: String, at: Vector3, size: Vector3) -> void:
+    # Planter-height visible retaining walls use the same jump-height safety
+    # perimeter as the original city, without introducing a tall visual wall.
+    var wall := StaticBody3D.new()
+    wall.name = label
+    wall.position = at
+    var collision := CollisionShape3D.new()
+    var box := BoxShape3D.new()
+    box.size = size
+    collision.shape = box
+    wall.add_child(collision)
+    parent.add_child(wall)
 
 static func _box(parent: Node3D, label: String, at: Vector3, size: Vector3,
         color: Color, solid: bool) -> Node3D:
