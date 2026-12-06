@@ -23,3 +23,7 @@ The first real extension is a **72 × 54 m pedestrian district**, built beyond t
 Headless Godot 4.7.2 gate: 235 dedicated geometry/map/discovery checks; the city map, route and living-city regressions also passed in a selective checkout. Required before release: rendered walk/camera verification, an Android device pass and traffic/driving expansion. No merge or deployment.
 
 The future second district and new car-capable links are separate work, not represented as completed.
+
+## C1 checkpoint: distinct street-car shells
+
+Compact, family saloon and fleet-notchback lower bodies replace the flat chassis cube. The engine shares one cached mesh per variant, uses curved wheel-arch trim, and keeps original collision, wheel centers, attachment points and lighting. The stable first lane selects each profile without adding save fields. The vehicle visual contract and 290 dedicated geometry/orientation/cache assertions passed in Godot 4.7.2. Driver-eye visual review, physical-device pacing and larger drivable connections remain open.

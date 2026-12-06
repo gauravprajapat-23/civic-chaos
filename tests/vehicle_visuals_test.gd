@@ -71,7 +71,7 @@ func _run() -> void:
         _fail("car brake lights did not release")
         return
     var visual: MeshInstance3D = car.get_node("Visual") as MeshInstance3D
-    if not (visual.mesh is BoxMesh) or (visual.mesh as BoxMesh).size.y >= 1.0:
+    if not (visual.mesh is ArrayMesh) or visual.mesh.get_aabb().size.y >= 1.0:
         _fail("tall cuboid body was not reshaped into sedan proportions")
         return
     var cabin: MeshInstance3D = car.get_node("Cabin") as MeshInstance3D
