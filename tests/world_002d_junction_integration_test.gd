@@ -27,7 +27,7 @@ func _initialize() -> void:
 
 func _run() -> void:
     var graph: CivicRoadGraph = Builder.make_city_graph()
-    _check(graph.validate().is_empty() and graph.lane_count() == 84,
+    _check(graph.validate().is_empty() and graph.lane_count() == 90,
         "new network malformed or lane count changed")
     var inbound_a: CivicLaneData = graph.get_lane(1000)
     var inbound_b: CivicLaneData = graph.get_lane(1003)

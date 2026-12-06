@@ -48,7 +48,7 @@ func _run() -> void:
         _check(colors.size() >= 7 and faces.size() == 6, str(child.name) + " readable details on four sides")
         _check(vertices.size() > 180 and vertices.size() < 4500, str(child.name) + " bounded geometry")
     _check(count == 19 and frontages.size() >= 3, "19 distinct physical building frontages")
-    _check(Network.roads().size() == 42 and city.has_node("CommunityPark"), "roads and park remain")
+    _check(Network.roads().size() == 45 and city.has_node("CommunityPark"), "roads and park remain")
     var shape := Vector3(10,9,11)
     var first := Facades.detail_mesh(shape, "market", Vector3.RIGHT, 2).surface_get_arrays(0)
     var second := Facades.detail_mesh(shape, "market", Vector3.RIGHT, 2).surface_get_arrays(0)

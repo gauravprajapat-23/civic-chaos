@@ -18,7 +18,7 @@ func _run() -> void:
     await physics_frame
     await physics_frame
     _check(city.get_node_or_null("NorthDepotQuarter") != null, "real depot district built")
-    _check(city.get_node_or_null("CommunityPark") != null and Network.roads().size() == 42,
+    _check(city.get_node_or_null("CommunityPark") != null and Network.roads().size() == 45,
         "legacy park and road inventory preserved")
     _check(city.has_node("NorthDepotQuarter/BrickMarketHall/MarketPitchedRoof"),
         "market has a recognizable pitched roof")
@@ -61,7 +61,7 @@ func _run() -> void:
         "south-east legacy road remains visible")
     var ui := Map.new()
     root.add_child(ui)
-    ui.call("_select_location", Map.LANDMARKS.size() + Zones.LOCATIONS.size() - 1)
+    ui.call("_select_location", Map.LANDMARKS.size() + 5)
     _check(ui.navigation_label.text.contains("On foot") and ui.route_state.is_empty(),
         "does not route vehicles into the pedestrian district")
     ui.queue_free()

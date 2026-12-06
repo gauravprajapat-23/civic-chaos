@@ -39,7 +39,7 @@ func _run() -> void:
     for item in Network.nodes():
         if item["junction_type"] == Network.PRIORITY_T:
             total_t += 1
-    _check(total_t == 10, "local T classification no longer matches the physical street topology")
+    _check(total_t == 8, "local T classification no longer matches the physical street topology")
 
     var graph: CivicRoadGraph = Builder.make_city_graph()
     _check(graph.validate().is_empty(), "existing directed city graph invalid")

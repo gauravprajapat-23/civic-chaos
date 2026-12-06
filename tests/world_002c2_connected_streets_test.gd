@@ -21,7 +21,7 @@ func _run() -> void:
     _check(Connector.valid_clearances(), "connector intersects existing building or plaza")
     var nodes: Array[Dictionary] = Network.nodes()
     var roads: Array[Dictionary] = Network.roads()
-    _check(nodes.size() == 26 and roads.size() == 42,
+    _check(nodes.size() == 28 and roads.size() == 45,
         "node/road count does not reflect additive network expansion")
     _check(Network.validate(nodes, roads).is_empty(),
         "new T-junction roads fail canonical network validation")
@@ -38,10 +38,10 @@ func _run() -> void:
     history.sort()
     _check(history.size() == 80 and history[0] == 100 and history[79] == 179,
         "old lane IDs changed")
-    _check(lane_ids.size() == 84 and lane_ids.has(1000) and lane_ids.has(1001)
+    _check(lane_ids.size() == 90 and lane_ids.has(1000) and lane_ids.has(1001)
         and lane_ids.has(1002) and lane_ids.has(1003),
         "new lane IDs absent or duplicate")
-    _check(str(nodes[nodes.size() - 1]["id"]) == Connector.CONNECTOR_ID,
+    _check(str(nodes[25]["id"]) == Connector.CONNECTOR_ID,
         "missing neighborhood junction")
     _check(str(nodes[24]["id"]) == "4:4",
         "legacy node ordering changed")
@@ -59,7 +59,7 @@ func _run() -> void:
         _check(Connector.asphalt_mesh(from, to).get_surface_count() > 0,
             "physical road has no asphalt surface")
     var graph: CivicRoadGraph = Builder.make_city_graph()
-    _check(graph.validate().is_empty() and graph.lane_count() == 84,
+    _check(graph.validate().is_empty() and graph.lane_count() == 90,
         "expanded network has disconnected/malformed driving routes")
     for lane_id in [1000, 1002]:
         var lane: CivicLaneData = graph.get_lane(lane_id)

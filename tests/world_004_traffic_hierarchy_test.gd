@@ -91,8 +91,8 @@ func _run() -> void:
     junction.simulation.set_physics_process(false)
     var lights: CivicOuterTrafficLights = junction.outer_lights
     var graph: CivicRoadGraph = junction.road_graph
-    _check(graph.lane_count() == 84 and graph.validate().is_empty(), "original graph or saved lane IDs changed")
-    _check(Network.roads().size() == 42, "road geometry count changed")
+    _check(graph.lane_count() == 90 and graph.validate().is_empty(), "original graph or saved lane IDs changed")
+    _check(Network.roads().size() == 45, "road geometry count changed")
     _check(lights.head_count() == 6, "only two three-arm outer signals should have heads")
     _check(junction.traffic_signals != null, "central signal disappeared")
     var expected_signs: int = 0
@@ -114,7 +114,7 @@ func _run() -> void:
             for out in JunctionRules.outward_vectors(at):
                 expected_signs += int(JunctionRules.direction_yields(out, at))
     _check(signal_positions.size() == 3 and is_equal_approx(minimum_signal_m, 120.0), "authored signals are crowded or missing")
-    _check(is_equal_approx(minimum_junction_m, 46.0), "this controls pass must not move existing road nodes")
+    _check(is_equal_approx(minimum_junction_m, 46.0), "north/south additions must not move the old minimum spacing")
     for sign in lights.get_children():
         if str(sign.name).begins_with("GiveWay"):
             actual_signs += 1

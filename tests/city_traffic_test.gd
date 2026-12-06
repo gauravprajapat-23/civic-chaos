@@ -9,8 +9,8 @@ func _initialize() -> void:
 
 func _run() -> void:
     var graph := Builder.make_city_graph()
-    if graph.lane_count() != 84 or not graph.validate().is_empty():
-        _fail("expanded graph must contain 84 valid directed lanes")
+    if graph.lane_count() != 90 or not graph.validate().is_empty():
+        _fail("expanded graph must contain 90 valid directed lanes")
         return
     var secondary := false
     for id in graph.sorted_lane_ids():

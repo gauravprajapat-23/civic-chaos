@@ -13,6 +13,7 @@ const RoadLayout = preload("res://scripts/world/city_road_layout.gd")
 const CityNetwork = preload("res://scripts/world/city_network_definition.gd")
 const MapRoutes = preload("res://scripts/ui/civic_map_routes.gd")
 const LivingZones = preload("res://scripts/world/living_city_zones.gd")
+const South = preload("res://scripts/world/world_005_south_riverfront.gd")
 const NorthYard = preload("res://scripts/world/world_003_north_yard.gd")
 const EXTENT: float = RoadLayout.EXTENT_M
 const INSET: float = 16.0
@@ -52,7 +53,7 @@ const MAP_MIN_ZOOM: float = 1.0
 const MAP_MAX_ZOOM: float = 5.0
 const MAP_ZOOM_STEP: float = 1.25
 var map_zoom: float = 1.0
-var map_center: Vector2 = NorthYard.OVERVIEW_CENTER # X/Z in world metres
+var map_center: Vector2 = South.OVERVIEW_CENTER # X/Z in world metres
 var _touch_points: Dictionary = {}
 var _pinch_distance: float = 0.0
 var _dragging_mouse: bool = false
@@ -259,17 +260,17 @@ static func clamp_map_center(center: Vector2, zoom: float) -> Vector2:
 
 static func exploration_view_project(world: Vector3, area: Rect2, center: Vector2, zoom: float) -> Vector2:
     return area.get_center() + (Vector2(world.x, world.z) - center) * (
-        minf(area.size.x, area.size.y) / NorthYard.OVERVIEW_SPAN) * clampf(zoom, MAP_MIN_ZOOM, MAP_MAX_ZOOM)
+        minf(area.size.x, area.size.y) / South.OVERVIEW_SPAN) * clampf(zoom, MAP_MIN_ZOOM, MAP_MAX_ZOOM)
 
 static func exploration_view_clamp(center: Vector2, zoom: float) -> Vector2:
-    var bound: float = NorthYard.OVERVIEW_SPAN * 0.5 * (1.0 - 1.0 / clampf(zoom, MAP_MIN_ZOOM, MAP_MAX_ZOOM))
-    return NorthYard.OVERVIEW_CENTER + (center - NorthYard.OVERVIEW_CENTER).clamp(
+    var bound: float = South.OVERVIEW_SPAN * 0.5 * (1.0 - 1.0 / clampf(zoom, MAP_MIN_ZOOM, MAP_MAX_ZOOM))
+    return South.OVERVIEW_CENTER + (center - South.OVERVIEW_CENTER).clamp(
         Vector2(-bound,-bound), Vector2(bound,bound))
 
 static func _exploration_view_unproject(pixel: Vector2, area: Rect2, center: Vector2, zoom: float) -> Vector2:
     var side: float = minf(area.size.x, area.size.y)
     return center if side <= 0.0 else center + (pixel - area.get_center()) * (
-        NorthYard.OVERVIEW_SPAN / (side * clampf(zoom, MAP_MIN_ZOOM, MAP_MAX_ZOOM)))
+        South.OVERVIEW_SPAN / (side * clampf(zoom, MAP_MIN_ZOOM, MAP_MAX_ZOOM)))
 
 func _large_map_rect() -> Rect2:
     # Headless tests and the first frame after opening may run before
@@ -294,7 +295,7 @@ func pan_pixels(delta: Vector2) -> void:
         return
     # Dragging the map right moves the viewed geographic center left.
     map_center = exploration_view_clamp(
-        map_center - delta * (NorthYard.OVERVIEW_SPAN / (area.size.x * map_zoom)),
+        map_center - delta * (South.OVERVIEW_SPAN / (area.size.x * map_zoom)),
         map_zoom)
     _redraw()
 
@@ -320,7 +321,7 @@ func recenter_on_player() -> void:
 
 func reset_full_view() -> void:
     map_zoom = MAP_MIN_ZOOM
-    map_center = NorthYard.OVERVIEW_CENTER
+    map_center = South.OVERVIEW_CENTER
     _redraw()
 
 func _on_large_map_input(event: InputEvent) -> void:
@@ -403,7 +404,7 @@ func _navigation_goal() -> Dictionary:
     if zone_index >= 0 and zone_index < LivingZones.LOCATIONS.size():
         var zone: Dictionary = LivingZones.LOCATIONS[zone_index]
         return {"has_target": true, "target": zone["position"], "title": zone["title"],
-            "on_foot": bool(zone.get("on_foot", false))}
+            "on_foot": bool(zone.get("on_foot", false)), "arrival": zone.get("arrival", zone["position"])}
     var target: Variant = mission_state.get("target", null)
     if bool(mission_state.get("has_target", false)) and target is Vector3:
         return {"has_target": true, "target": target, "title": str(mission_state.get("title", "Active mission"))}
@@ -413,12 +414,15 @@ func _update_route() -> void:
     var destination: Dictionary = _navigation_goal()
     route_state = {}
     if bool(destination.get("has_target", false)) and road_graph != null and not bool(destination.get("on_foot", false)):
-        route_state = MapRoutes.plan(road_graph, player_position, destination["target"])
+        route_state = MapRoutes.plan(road_graph, player_position, destination.get("arrival", destination["target"]))
     if navigation_label != null:
         if not bool(destination.get("has_target", false)):
             navigation_label.text = "No location selected. Choose a landmark to explore."
         elif bool(destination.get("on_foot", false)):
             navigation_label.text = "%s  |  On foot via either north gate" % str(destination["title"])
+        elif bool(route_state.get("ok", false)) and destination.get("arrival", destination["target"]) != destination["target"]:
+            navigation_label.text = "%s  |  Road to the south district: %d m  |  Then follow the dashed footpath" % [
+                str(destination["title"]), int(roundf(float(route_state["distance_m"])))]
         elif bool(route_state.get("ok", false)):
             navigation_label.text = "%s  |  Road route: %d m  |  Direct: %d m" % [
                 str(destination["title"]), int(roundf(float(route_state["distance_m"]))),
@@ -510,6 +514,7 @@ func _draw_small() -> void:
             map_surface.draw_line(a, b, ROAD_EDGE, road_width + 2.0)
             map_surface.draw_line(a, b, ROAD, road_width)
     _draw_north_footpaths(map_surface, area, true)
+    _draw_south_footpaths(map_surface, area, true)
     _draw_challenge_indicators(map_surface, area, true)
     if bool(route_state.get("ok", false)):
         var path: PackedVector3Array = route_state["points"]
@@ -561,7 +566,7 @@ func _draw_map(canvas: Control, requested: Rect2, detailed: bool) -> void:
     for road in CityNetwork.roads():
         var points: PackedVector3Array = road["centerline"]
         var width: float = maxf(2.0, size * float(road["width_m"]) /
-            NorthYard.OVERVIEW_SPAN * map_zoom)
+            South.OVERVIEW_SPAN * map_zoom)
         for i in range(1, points.size()):
             var a: Vector2 = exploration_view_project(points[i - 1], area,
                 map_center, map_zoom)
@@ -570,6 +575,7 @@ func _draw_map(canvas: Control, requested: Rect2, detailed: bool) -> void:
             canvas.draw_line(a, b, ROAD_EDGE, width + 2.0)
             canvas.draw_line(a, b, ROAD, width)
     _draw_north_footpaths(canvas, area, false)
+    _draw_south_footpaths(canvas, area, false)
     _draw_full_challenge_indicators(canvas, area)
     if bool(route_state.get("ok", false)):
         var path: PackedVector3Array = route_state["points"]
@@ -586,7 +592,11 @@ func _draw_map(canvas: Control, requested: Rect2, detailed: bool) -> void:
         for zone in LivingZones.LOCATIONS:
             var mark: Vector2 = exploration_view_project(zone["position"], area, map_center, map_zoom)
             canvas.draw_circle(mark, 5.5, zone["color"])
-            canvas.draw_string(font, mark + Vector2(8, 15), str(zone["title"]),
+            var label_text: String = str(zone["title"])
+            var shift: float = 8.0
+            if str(zone["id"]) == "riverfront_park":
+                shift = -8.0 - font.get_string_size(label_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+            canvas.draw_string(font, mark + Vector2(shift, 15), label_text,
                 HORIZONTAL_ALIGNMENT_LEFT, -1, 11, zone["color"])
     var marker: Variant = mission_state.get("target", null)
     if bool(mission_state.get("has_target", false)) and marker is Vector3:
@@ -620,3 +630,10 @@ func _draw_north_footpaths(canvas: Control, area: Rect2, small: bool) -> void:
         var a: Vector2 = minimap_project(path[0], player_position, player_forward, area) if small else exploration_view_project(path[0], area, map_center, map_zoom)
         var b: Vector2 = minimap_project(path[1], player_position, player_forward, area) if small else exploration_view_project(path[1], area, map_center, map_zoom)
         canvas.draw_dashed_line(a, b, Color("#bd9f74"), 2.0 if small else 3.2, 6.0)
+
+func _draw_south_footpaths(canvas: Control, area: Rect2, small: bool) -> void:
+    for path in South.paths():
+        for i in range(1,path.size()):
+            var a: Vector2 = minimap_project(path[i-1], player_position, player_forward, area) if small else exploration_view_project(path[i-1], area, map_center, map_zoom)
+            var b: Vector2 = minimap_project(path[i], player_position, player_forward, area) if small else exploration_view_project(path[i], area, map_center, map_zoom)
+            canvas.draw_dashed_line(a, b, Color("#a6c6ae"), 2.0 if small else 3.2, 6.0)

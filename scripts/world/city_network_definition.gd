@@ -9,6 +9,7 @@ const Layout = preload("res://scripts/world/city_road_layout.gd")
 const Organic = preload("res://scripts/world/organic_road_geometry.gd")
 const EastCurves = preload("res://scripts/world/world_002_road_curves.gd")
 const NeighborhoodLink = preload("res://scripts/world/world_002_neighborhood_connector.gd")
+const South = preload("res://scripts/world/world_005_south_riverfront.gd")
 const SCHEMA_VERSION: int = 1
 const LEGACY_LANE_BASE: int = 100
 const FUTURE_LANE_BASE: int = 1000
@@ -30,7 +31,7 @@ static func _node_position(coordinates: Array[float], x: int, z: int, staggered:
         return NW_STAGGERED_POSITION
     return Vector3(coordinates[x], 0.0, coordinates[z])
 
-static func nodes(staggered: bool = true) -> Array[Dictionary]:
+static func nodes(staggered: bool = true, south: bool = true) -> Array[Dictionary]:
     var result: Array[Dictionary] = []
     var axes: Array[float] = Layout.coordinates()
     for xi in range(axes.size()):
@@ -47,6 +48,8 @@ static func nodes(staggered: bool = true) -> Array[Dictionary]:
                 form = "cross"
             elif key == "4:0":
                 form = "t"
+            elif south and key in ["1:4", "3:4"]:
+                form = "cross"
             var priority_axis: String = "ns" if xi == 2 else "ew"
             if form == "t" and (xi == 0 or xi == 4):
                 priority_axis = "ns"
@@ -60,12 +63,14 @@ static func nodes(staggered: bool = true) -> Array[Dictionary]:
                 "priority_axis": priority_axis if kind in [PRIORITY, PRIORITY_T] else "",
                 "signal_offset": int(OUTER_SIGNALS.get(key, 0))})
     result.append_array(NeighborhoodLink.nodes())
+    if south:
+        result.append_array(South.nodes())
     return result
 
 ## Each edge is an undirected physical street with TWO directed lane IDs.
 ## Order is intentionally x -> z -> (x+1, z) then (x, z+1), matching
 ## CivicJunctionBuilder's pre-WORLD-001A stable lane allocation exactly.
-static func roads(staggered: bool = true) -> Array[Dictionary]:
+static func roads(staggered: bool = true, south: bool = true) -> Array[Dictionary]:
     var result: Array[Dictionary] = []
     var axes: Array[float] = Layout.coordinates()
     var lane_id: int = LEGACY_LANE_BASE
@@ -103,11 +108,14 @@ static func roads(staggered: bool = true) -> Array[Dictionary]:
                 lane_id += 2
     # Append only: retain all 40 old road IDs and ordering for saves.
     result.append_array(NeighborhoodLink.road_definitions())
+    if south:
+        result.append_array(South.roads())
     return result
 
-static func bounds() -> Rect2:
+static func bounds(south: bool = true) -> Rect2:
+    var southmost: float = South.WEST_ARRIVAL.z if south else Layout.EXTENT_M
     return Rect2(Vector2(-Layout.EXTENT_M, -Layout.EXTENT_M),
-        Vector2.ONE * Layout.EXTENT_M * 2.0)
+        Vector2(Layout.EXTENT_M * 2.0, southmost + Layout.EXTENT_M))
 
 static func validate(nodes_data: Array[Dictionary], roads_data: Array[Dictionary]) -> PackedStringArray:
     var errors := PackedStringArray()

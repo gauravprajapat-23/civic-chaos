@@ -9,6 +9,7 @@ const OrganicRoad = preload("res://scripts/world/organic_road_geometry.gd")
 const Details = preload("res://scripts/world/neighborhood_details.gd")
 const World002Layout = preload("res://scripts/world/world_002_building_layout.gd")
 const World002Facades = preload("res://scripts/world/world_002_facade_identity.gd")
+const South = preload("res://scripts/world/world_005_south_riverfront.gd")
 const NorthYard = preload("res://scripts/world/world_003_north_yard.gd")
 const World002Spaces = preload("res://scripts/world/world_002_public_spaces.gd")
 const World002Curves = preload("res://scripts/world/world_002_road_curves.gd")
@@ -36,6 +37,7 @@ func rebuild() -> void:
     _world_boundary(terrain_half)
     if NorthYard.enabled(district_extent, road_width):
         NorthYard.build(self)
+        South.build(self)
     _block("NorthRoad", Vector3(0, -0.005, -half * 0.5), Vector3(road_width, 0.08, half))
     _block("SouthRoad", Vector3(0, -0.005, half * 0.5), Vector3(road_width, 0.08, half))
     _block("EastRoad", Vector3(half * 0.5, -0.012, 0), Vector3(half, 0.08, road_width))
@@ -390,6 +392,13 @@ func _world_boundary(terrain_half: float) -> void:
                 var span: Vector2 = spans[index]
                 _boundary_wall("BoundaryEW_North_%d" % index,
                     Vector3((span.x + span.y) * 0.5, wall_height * 0.5, -terrain_half),
+                    Vector3(span.y - span.x, wall_height, 2.0))
+        elif side > 0 and NorthYard.enabled(district_extent, road_width):
+            var spans: Array[Vector2] = South.wall_spans(terrain_half)
+            for index in range(spans.size()):
+                var span: Vector2 = spans[index]
+                _boundary_wall("BoundaryEW_South_%d" % index,
+                    Vector3((span.x + span.y) * 0.5, wall_height * 0.5, terrain_half),
                     Vector3(span.y - span.x, wall_height, 2.0))
         else:
             _boundary_wall("BoundaryEW_%d" % side, Vector3(0, wall_height * 0.5, sign_value * terrain_half), Vector3(terrain_half * 2.0, wall_height, 2.0))
