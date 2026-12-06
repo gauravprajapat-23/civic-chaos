@@ -30,6 +30,7 @@ const DispatchBoard = preload("res://scripts/ui/free_roam_dispatch_board.gd")
 const MasterHudLayout = preload("res://scripts/core/master_hud_layout.gd")
 const CallServiceResponse = preload("res://scripts/civic/call_service_response.gd")
 const LivingExploration = preload("res://scripts/world/living_city_exploration.gd")
+const RiverfrontHabits = preload("res://scripts/civic/riverfront_habits.gd")
 const VolunteerProgression = preload("res://scripts/civic/volunteer_progression.gd")
 const SaveRepo = preload("res://scripts/core/save_repository.gd")
 const CheckpointTransaction = preload("res://scripts/core/checkpoint_transaction.gd")
@@ -50,6 +51,7 @@ var incident_card: CivicIncidentDetailCard
 var mission_guide: CivicMissionGuide
 var city_map: CivicCityMap
 var exploration_world: CivicLivingCityExploration
+var riverfront_habits: CivicRiverfrontHabits
 var dispatch_board: CivicFreeRoamDispatchBoard
 var _dispatch_open: bool = false
 var _active_call_service: CivicCallServiceResponse
@@ -166,6 +168,7 @@ func _ready() -> void:
         gameplay_session.feedback_changed.connect(_on_interaction_message)
         gameplay_session.incident_card_requested.connect(_on_incident_card_requested)
         gameplay_session.tutorial_completed.connect(_on_footpath_tutorial_completed)
+        _setup_riverfront_habits()
     incident_card = IncidentCard.new() as CivicIncidentDetailCard
     incident_card.name = "CivicIncidentCard"
     add_child(incident_card)
@@ -215,6 +218,17 @@ func _ready() -> void:
     district_finale.review_selected.connect(_present_campaign_finale)
     _refresh_mission_guide()
     print("CIVIC_CHAOS_MAIN_READY")
+
+func _setup_riverfront_habits() -> void:
+    var park := get_node_or_null("Neighborhood/SouthRiverfront/RiverParkActionAnchor") as Node3D
+    var mall := get_node_or_null("Neighborhood/SouthRiverfront/MallLobbyActionAnchor") as Node3D
+    if park == null and mall == null:
+        return
+    riverfront_habits = RiverfrontHabits.new() as CivicRiverfrontHabits
+    riverfront_habits.name = "RiverfrontHabits"
+    add_child(riverfront_habits)
+    if riverfront_habits.configure(player, gameplay_session, park, mall):
+        riverfront_habits.feedback_changed.connect(_on_interaction_message)
 
 ## Roadside player action, independent of campaign mission progression.
 ## Does not change signals, pedestrian ownership or physical road agents.
@@ -1558,5 +1572,11 @@ func _process(delta: float) -> void:
         else:
             state["incidents"] = 0
             state["feedback"] = "FREE ROAM UNLOCKED  |  F2 District Results"
+    if is_instance_valid(riverfront_habits):
+        var habit_feedback: String = riverfront_habits.local_feedback()
+        if not habit_feedback.is_empty():
+            state["feedback"] = habit_feedback
+            state["scores"] = gameplay_session.metrics.scores.duplicate(true)
+            state["reputation"] = gameplay_session.metrics.reputation()
     state["traffic"] = metrics
     civic_hud.render_state(state)

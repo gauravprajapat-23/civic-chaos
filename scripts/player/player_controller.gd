@@ -776,8 +776,6 @@ func try_interact() -> void:
             return
     interaction_message.emit("No interaction available")
 
-## Optional aim assistance applies ONLY to cleanup mission objects. It
-## never reaches through walls or changes the general E ray interaction.
 func _nearby_rideable_bike() -> CivicRideableBike:
     var nearest: CivicRideableBike
     var best: float = CivicRideableBike.MOUNT_DISTANCE_M
@@ -799,6 +797,8 @@ func _nearby_rideable_bike() -> CivicRideableBike:
         best = distance
     return nearest
 
+## Aim assistance remains restricted to real, nonblocking civic actions.
+## It does not reach through walls or change general E/USE ray interaction.
 func _nearby_cleanup_target() -> Node3D:
     var forward: Vector3 = -camera.global_transform.basis.z
     forward.y = 0.0
@@ -807,7 +807,9 @@ func _nearby_cleanup_target() -> Node3D:
     forward = forward.normalized()
     var closest: Node3D = null
     var best_distance: float = INF
-    for node in get_tree().get_nodes_in_group("civic_cleanup_targets"):
+    var targets: Array[Node] = get_tree().get_nodes_in_group("civic_cleanup_targets")
+    targets.append_array(get_tree().get_nodes_in_group("civic_riverfront_targets"))
+    for node in targets:
         var candidate := node as Node3D
         if candidate == null or not candidate.visible or not candidate.has_method("interact"):
             continue
