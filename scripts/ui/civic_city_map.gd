@@ -598,6 +598,16 @@ func _draw_map(canvas: Control, requested: Rect2, detailed: bool) -> void:
                 shift = -8.0 - font.get_string_size(label_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
             canvas.draw_string(font, mark + Vector2(shift, 15), label_text,
                 HORIZONTAL_ALIGNMENT_LEFT, -1, 11, zone["color"])
+    if detailed:
+        var center := exploration_view_project(South.TRAINING_BAY, area, map_center, map_zoom)
+        var chip := Rect2(center - Vector2(7,7), Vector2(14,14))
+        if area.encloses(chip.grow(3.0)):
+            canvas.draw_rect(chip, Color("#20504f"))
+            canvas.draw_string(ThemeDB.fallback_font, center + Vector2(-3,4), "P",
+                HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("#d7f9eb"))
+            if map_zoom >= 1.5 and area.has_point(center + Vector2(70,0)):
+                canvas.draw_string(ThemeDB.fallback_font, center + Vector2(10,4), "Bike Practice",
+                    HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("#d7f9eb"))
     var marker: Variant = mission_state.get("target", null)
     if bool(mission_state.get("has_target", false)) and marker is Vector3:
         var point := exploration_view_project(marker, area, map_center, map_zoom)

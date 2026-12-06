@@ -30,6 +30,7 @@ const DispatchBoard = preload("res://scripts/ui/free_roam_dispatch_board.gd")
 const MasterHudLayout = preload("res://scripts/core/master_hud_layout.gd")
 const CallServiceResponse = preload("res://scripts/civic/call_service_response.gd")
 const LivingExploration = preload("res://scripts/world/living_city_exploration.gd")
+const RiverfrontDriving = preload("res://scripts/civic/riverfront_driving.gd")
 const RiverfrontHabits = preload("res://scripts/civic/riverfront_habits.gd")
 const VolunteerProgression = preload("res://scripts/civic/volunteer_progression.gd")
 const SaveRepo = preload("res://scripts/core/save_repository.gd")
@@ -52,6 +53,7 @@ var mission_guide: CivicMissionGuide
 var city_map: CivicCityMap
 var exploration_world: CivicLivingCityExploration
 var riverfront_habits: CivicRiverfrontHabits
+var riverfront_driving: CivicRiverfrontDriving
 var dispatch_board: CivicFreeRoamDispatchBoard
 var _dispatch_open: bool = false
 var _active_call_service: CivicCallServiceResponse
@@ -176,6 +178,7 @@ func _ready() -> void:
     incident_card.dismissed.connect(_on_incident_card_dismissed)
     _create_traffic_marshal_station()
     _spawn_rideable_bikes()
+    _setup_riverfront_driving()
     _marshal_panel = MarshalPanel.new() as CivicTrafficMarshalPanel
     _marshal_panel.name = "TrafficMarshalPanel"
     add_child(_marshal_panel)
@@ -255,6 +258,22 @@ func _sync_hud_constraints() -> void:
 func _on_player_riding_changed(active: bool) -> void:
     if is_instance_valid(touch_layer) and touch_layer is CivicTouchControls:
         (touch_layer as CivicTouchControls).set_riding(active)
+
+func _setup_riverfront_driving() -> void:
+    var spawn := get_node_or_null("Neighborhood/SouthRiverfront/PracticeBikeAnchor") as Node3D
+    if spawn == null or gameplay_session == null:
+        return
+    var bike := RideableBike.new() as CivicRideableBike
+    bike.name = "RiverfrontPracticeBike"
+    bike.position = spawn.global_position
+    bike.rotation.y = PI * 0.5
+    bike.add_to_group("civic_rideable_bikes")
+    add_child(bike)
+    riverfront_driving = RiverfrontDriving.new() as CivicRiverfrontDriving
+    riverfront_driving.name = "RiverfrontDriving"
+    add_child(riverfront_driving)
+    riverfront_driving.configure(player, gameplay_session)
+    riverfront_driving.feedback_changed.connect(_on_interaction_message)
 
 func _spawn_rideable_bikes() -> void:
     for index in range(2):
@@ -1576,6 +1595,12 @@ func _process(delta: float) -> void:
         var habit_feedback: String = riverfront_habits.local_feedback()
         if not habit_feedback.is_empty():
             state["feedback"] = habit_feedback
+            state["scores"] = gameplay_session.metrics.scores.duplicate(true)
+            state["reputation"] = gameplay_session.metrics.reputation()
+    if is_instance_valid(riverfront_driving):
+        var driving_feedback: String = riverfront_driving.local_feedback()
+        if not driving_feedback.is_empty():
+            state["feedback"] = driving_feedback
             state["scores"] = gameplay_session.metrics.scores.duplicate(true)
             state["reputation"] = gameplay_session.metrics.reputation()
     state["traffic"] = metrics

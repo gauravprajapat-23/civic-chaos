@@ -10,6 +10,8 @@ const WEST_KEY := "world005:southwest"
 const EAST_KEY := "world005:southeast"
 const PARK_ACTION := Vector3(-22.0, 0.12, 173.0)
 const MALL_ACTION := Vector3(22.0, 0.12, 176.0)
+const TRAINING_BAY := Vector3(22.0, 0.05, 209.75)
+const TRAINING_BAY_SIZE := Vector2(4.75, 2.23)
 const ROAD_WIDTH: float = 8.0
 const TERRAIN_WEST: float = -59.0
 const TERRAIN_EAST: float = 59.0
@@ -176,12 +178,49 @@ static func build(parent: Node3D) -> void:
         _box(group,"ParkingLayby_%d" % suffix,Vector3(x,-0.013,209.7),
             Vector3(17,0.08,2.7),road,true)
         for i in range(-3,4):
+            if x == TRAINING_BAY.x and absi(i) <= 1:
+                continue # This part of the lay-by is one long motorcycle bay.
             _box(group,"ParkingPaint_%d_%d" % [suffix,i],Vector3(x+float(i)*2.4,0.036,209.75),
                 Vector3(0.07,0.012,2.1),pale)
+    _build_driving_practice(group)
     _build_park(group,turf,path,stone)
     _build_mall(group,stone,path)
     _marker(group,"RiverParkActionAnchor",PARK_ACTION)
     _marker(group,"MallLobbyActionAnchor",MALL_ACTION)
+
+static func _build_driving_practice(parent: Node3D) -> void:
+    var paint := _paint("#eee5cb")
+    var bay_paint := _paint("#8ad8c5")
+    var axis := (EAST_ARRIVAL - WEST_ARRIVAL).normalized()
+    var left := Vector3(axis.z, 0, -axis.x)
+    for direction in [-1, 1]:
+        for x in [-29.0, 0.0, 29.0]:
+            var center := Vector3(x, 0.038, WEST_ARRIVAL.z) + left * float(direction) * 1.55
+            var front := axis * float(direction)
+            var key := "RiverLaneArrow_%d_%d" % [direction, int(x)]
+            _flat_strip(parent, key + "_Stem", center-front*0.68,center+front*0.67,0.15,0.044,paint,false)
+            for side in [-1, 1]:
+                _flat_strip(parent, key + "_Head%d" % side,
+                    center+front*0.20+left*float(side)*0.33,center+front*0.68,0.15,0.045,paint,false)
+    for offset in [-1, 1]:
+        _box(parent,"BikeBayEdge_%d" % offset,TRAINING_BAY + Vector3(0,-0.009, float(offset) * TRAINING_BAY_SIZE.y / 2.0),
+            Vector3(TRAINING_BAY_SIZE.x,0.012,0.13),bay_paint)
+        _box(parent,"BikeBayEnd_%d" % offset,TRAINING_BAY + Vector3(float(offset) * TRAINING_BAY_SIZE.x / 2.0,-0.007,0),
+            Vector3(0.13,0.012,TRAINING_BAY_SIZE.y),bay_paint)
+    _practice_sign(parent,"BikePracticeSign","P  |  BIKE PRACTICE",Vector3(22,0,215.74),PI,4.0)
+    _practice_sign(parent,"RiverfrontKeepLeftWest","KEEP LEFT",Vector3(-41.8,0,200.55),PI * 0.5,2.3)
+    _practice_sign(parent,"RiverfrontKeepLeftEast","KEEP LEFT",Vector3(41.8,0,210.0),-PI * 0.5,2.3)
+    _marker(parent,"PracticeBikeAnchor",Vector3(-22.0,0.12,209.75))
+
+static func _practice_sign(parent: Node3D, key: String, copy: String, at: Vector3, yaw: float, width: float) -> void:
+    var sign := Node3D.new()
+    sign.name = key
+    sign.position = at
+    sign.rotation.y = yaw
+    parent.add_child(sign)
+    _box(sign,"Pole",Vector3(0,0.66,0),Vector3(0.09,1.32,0.09),_paint("#54646b"))
+    _box(sign,"Plate",Vector3(0,1.45,0),Vector3(width,0.46,0.10),_paint("#234b58"))
+    _label(sign,"Face",copy,Vector3(0,1.45,0.057),0.006)
 
 static func _build_park(parent: Node3D, turf: StandardMaterial3D, paving: StandardMaterial3D,
         stone: StandardMaterial3D) -> void:
