@@ -9,6 +9,7 @@ const StatusHUD = preload("res://scripts/ui/civic_status_hud.gd")
 const DebugOverlay = preload("res://scripts/debug/debug_overlay.gd")
 const GraphicsLOD = preload("res://scripts/rendering/graphics_lod.gd")
 const DistrictPedestrians = preload("res://scripts/npc/district_pedestrians.gd")
+const AmbientCrowd = preload("res://scripts/npc/city_ambient_crowd.gd")
 const StreetFurniture = preload("res://scripts/world/street_furniture.gd")
 const GameplaySession = preload("res://scripts/civic/gameplay_session.gd")
 const WrongWayLiveMission = preload("res://scripts/civic/wrong_way_live_mission.gd")
@@ -148,6 +149,12 @@ func _ready() -> void:
     var pedestrians := DistrictPedestrians.new()
     pedestrians.name = "DistrictPedestrians"
     add_child(pedestrians)
+    if get_node_or_null("Neighborhood/NorthDepotQuarter") != null:
+        var crowd := AmbientCrowd.new()
+        crowd.name = "CityAmbientCrowd"
+        crowd.mobile_budget = OS.has_feature("mobile") or OS.has_feature("web")
+        crowd.observer = player
+        add_child(crowd)
     var junction: Node = get_node_or_null("FourWayJunction")
     if junction != null:
         var signals: CivicTrafficSignalController = junction.get("traffic_signals") as CivicTrafficSignalController

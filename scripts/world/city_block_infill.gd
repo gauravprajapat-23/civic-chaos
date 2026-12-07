@@ -19,6 +19,24 @@ const PLOTS := [
     Vector4(17,91,11,10), Vector4(13,59,8,9), Vector4(17,103,9,8),
     Vector4(83,63,8,9), Vector4(63,87,12,9), Vector4(103,75,10,11)
 ]
+# Neighborhood-scale buildings on tested, formerly empty plots.
+# These IDs append to the 35 original lots; they do not replace a building.
+const STREET_LIFE_PLOTS := [
+    Vector4(-64,-95,8,7), Vector4(-76,-85,7.6,7), Vector4(-88,-75,8,6.8),
+    Vector4(-34,-64,7.6,7), Vector4(-80,-35,8,7), Vector4(-36,-35,7.7,7),
+    Vector4(76,-95,8,6.8), Vector4(60,-85,8,7), Vector4(12,-85,7.5,6.8),
+    Vector4(88,-75,8,7), Vector4(100,-64,7.5,7), Vector4(68,-13,8,7),
+    Vector4(-88,64,8,7), Vector4(-104,75,7.7,7), Vector4(-60,75,8,6.8),
+    Vector4(-80,85,8,7), Vector4(-16,85,7.7,7), Vector4(-108,95,7.3,7),
+    Vector4(88,30,8,7), Vector4(104,13,7.4,7), Vector4(12,75,8,7),
+    Vector4(84,75,8,7), Vector4(76,85,7.7,7), Vector4(32,95,7.8,6.8)
+]
+const STREET_LIFE_STYLES := [
+    "warehouse","mixed","market","residential","market","civic",
+    "civic","apartment","market","warehouse","terrace","mixed",
+    "residential","terrace","market","apartment","terrace","civic",
+    "civic","mixed","terrace","terrace","apartment","residential"
+]
 const KEEP_OPEN := [
     Rect2(5,-44,19,21), Rect2(12,-36,24,24), Rect2(84,83,23,19),
     Rect2(-98,7,12,8), Rect2(-19,-19,38,38),
@@ -61,8 +79,9 @@ static func lots() -> Array[Dictionary]:
     var result: Array[Dictionary] = []
     var occupied: Array[Rect2] = protected_plots()
     var roads: Array[Dictionary] = Network.roads()
-    for i in range(PLOTS.size()):
-        var item: Vector4 = PLOTS[i]
+    var all_plots := PLOTS + STREET_LIFE_PLOTS
+    for i in range(all_plots.size()):
+        var item: Vector4 = all_plots[i]
         var box: Rect2 = bounds(item.x,item.y,item.z,item.w)
         var blocked: bool = false
         for reserved in occupied:
@@ -72,7 +91,9 @@ static func lots() -> Array[Dictionary]:
         if blocked or not clears_streets(box,roads):
             continue
         var style: String
-        if item.y < -48.0:
+        if i >= PLOTS.size():
+            style = STREET_LIFE_STYLES[i-PLOTS.size()]
+        elif item.y < -48.0:
             style = ["warehouse","market","civic"][i % 3]
         elif item.y > 48.0:
             style = ["terrace","terrace","apartment"][i % 3]
@@ -82,6 +103,7 @@ static func lots() -> Array[Dictionary]:
         match style:
             "warehouse": height = 6.3+float(i % 3)*0.65
             "terrace": height = 5.15+float(i % 3)*0.55
+            "residential": height = 6.1+float(i % 3)*1.15
             "apartment": height = 10.6+float(i % 4)*1.55
             "civic": height = 8.0+float(i % 3)*0.75
             "market": height = 5.8+float(i % 3)*1.25

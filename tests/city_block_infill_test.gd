@@ -24,8 +24,8 @@ func _run() -> void:
     var roads: Array[Dictionary] = Network.roads()
     var reserved: Array[Rect2] = Infill.protected_plots()
     var group: Node3D = district.get_node_or_null("CityBlockInfill")
-    expect(lots.size() == 35 and group != null and group.get_child_count() == lots.size(),
-        "all 35 vetted building lots are actually instantiated")
+    expect(lots.size() == 59 and group != null and group.get_child_count() == lots.size(),
+        "all 59 vetted building lots are actually instantiated")
     for lot in lots:
         var footprint: Rect2 = lot["footprint"]
         var center: Vector3 = lot["center"]
