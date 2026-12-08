@@ -1,0 +1,46 @@
+[gd_scene format=3]
+
+[sub_resource type="StandardMaterial3D" id="Trim"]
+albedo_color = Color(0.07,0.08,0.09,1)
+
+[sub_resource type="StandardMaterial3D" id="Canvas"]
+albedo_color = Color(0.47,0.29,0.12,1)
+
+[sub_resource type="BoxMesh" id="Rack"]
+size = Vector3(1.15,0.05,0.085)
+material = SubResource("Trim")
+
+[sub_resource type="BoxMesh" id="Load"]
+size = Vector3(0.94,0.27,0.77)
+material = SubResource("Canvas")
+
+[sub_resource type="BoxMesh" id="Strap"]
+size = Vector3(0.048,0.276,0.778)
+material = SubResource("Trim")
+
+[node name="ParcelCarrier" type="Node3D"]
+
+[node name="ForwardRack" type="MeshInstance3D" parent="."]
+position = Vector3(0,1.345,-0.16)
+mesh = SubResource("Rack")
+cast_shadow = 0
+
+[node name="RearRack" type="MeshInstance3D" parent="."]
+position = Vector3(0,1.345,0.40)
+mesh = SubResource("Rack")
+cast_shadow = 0
+
+[node name="WrappedLoad" type="MeshInstance3D" parent="."]
+position = Vector3(0,1.505,0.12)
+mesh = SubResource("Load")
+cast_shadow = 0
+
+[node name="LeftTie" type="MeshInstance3D" parent="."]
+position = Vector3(-0.28,1.505,0.12)
+mesh = SubResource("Strap")
+cast_shadow = 0
+
+[node name="RightTie" type="MeshInstance3D" parent="."]
+position = Vector3(0.28,1.505,0.12)
+mesh = SubResource("Strap")
+cast_shadow = 0

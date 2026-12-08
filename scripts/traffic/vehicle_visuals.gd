@@ -56,6 +56,10 @@ var _hair: StandardMaterial3D
 var _color_slot: int = 0
 var _driver_slot: int = 0
 var _body_slot: int = 1
+const TAXI_TRIM = preload("res://scenes/traffic/market_taxi_trim.tscn")
+const PARCEL_TRIM = preload("res://scenes/traffic/parcel_car_trim.tscn")
+var _service_scene: PackedScene
+var _service_trim: Node3D
 var _braking: bool = false
 ## CAR-ART-05E: only presentation nodes are hidden at distance. Vehicle
 ## physics, visible body/roof, routing and checkpoint remain unchanged.
@@ -163,6 +167,10 @@ func set_lane_variant(lane_id: int) -> void:
     _color_slot = posmod(lane_id, PALETTE.size())
     _driver_slot = posmod(lane_id * 7 + 3, DRIVER_SHIRTS.size())
     _body_slot = Shell.profile_for_lane(lane_id)
+    match posmod(lane_id, 7):
+        0: _set_service_trim(TAXI_TRIM)
+        3: _set_service_trim(PARCEL_TRIM)
+        _: _set_service_trim(null)
     if is_inside_tree() and get_parent() != null:
         var base := get_parent().get_node_or_null("Visual") as MeshInstance3D
         if base != null:
@@ -187,6 +195,18 @@ func set_lane_variant(lane_id: int) -> void:
             1.0 + float(_driver_slot % 2) * 0.18, 1.0)
     # Vehicle badge uses existing metal material; no unique license plate
     # text/font needed for thousands of moving vehicles.
+
+func _set_service_trim(scene: PackedScene) -> void:
+    if scene == _service_scene:
+        return
+    if _service_trim != null:
+        _service_trim.free()
+        _service_trim = null
+    _service_scene = scene
+    if scene != null:
+        _service_trim = scene.instantiate() as Node3D
+        add_child(_service_trim)
+        _service_trim.visible = _detail_level != DETAIL_FAR
 
 func color_variant() -> int:
     return _color_slot
@@ -231,6 +251,8 @@ func set_detail_level(level: int) -> void:
     if level < DETAIL_NEAR or level > DETAIL_FAR:
         return
     _detail_level = level
+    if _service_trim != null:
+        _service_trim.visible = level != DETAIL_FAR
     Exterior08.apply_lod(self, level)
     for part in get_children():
         if not (part is VisualInstance3D):
