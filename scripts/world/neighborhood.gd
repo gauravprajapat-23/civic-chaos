@@ -7,6 +7,7 @@ const CityNetwork = preload("res://scripts/world/city_network_definition.gd")
 const CityRoadLayout = preload("res://scripts/world/city_road_layout.gd")
 const OrganicRoad = preload("res://scripts/world/organic_road_geometry.gd")
 const Details = preload("res://scripts/world/neighborhood_details.gd")
+const MarketChowkProps = preload("res://scripts/world/market_chowk_props.gd")
 const World002Layout = preload("res://scripts/world/world_002_building_layout.gd")
 const World002Facades = preload("res://scripts/world/world_002_facade_identity.gd")
 const South = preload("res://scripts/world/world_005_south_riverfront.gd")
@@ -70,6 +71,8 @@ func rebuild() -> void:
     World002Spaces.build(self)
     if CityRoadLayout.valid_district_dimensions(district_extent, road_width):
         CityInfill.build(self)
+        if is_equal_approx(sidewalk_width, 2.0):
+            MarketChowkProps.build(self)
     # Paint individual zebra stripes instead of a single white slab.
     var crossing_material := _material(Color(0.96, 0.96, 0.91))
     for arm in range(4):
