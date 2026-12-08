@@ -1,6 +1,7 @@
 class_name CivicVehicleVisuals
 extends Node3D
 const Exterior08 = preload("res://scripts/traffic/vehicle_exterior_identity.gd")
+const Shell = preload("res://scripts/traffic/civic_street_car_shell.gd")
 ## ART-CAR-01: light-weight, low-poly sedan presentation layered on the
 ## unchanged CivicVehicleAgent collision/route. No physics, RNG or gameplay.
 ## -Z is the car front, matching the road-following transform.
@@ -54,6 +55,7 @@ var _skin: StandardMaterial3D
 var _hair: StandardMaterial3D
 var _color_slot: int = 0
 var _driver_slot: int = 0
+var _body_slot: int = 1
 var _braking: bool = false
 ## CAR-ART-05E: only presentation nodes are hidden at distance. Vehicle
 ## physics, visible body/roof, routing and checkpoint remain unchanged.
@@ -119,9 +121,7 @@ func _reshape_legacy() -> void:
     var base: MeshInstance3D = get_parent().get_node_or_null("Visual") as MeshInstance3D
     var cabin: MeshInstance3D = get_parent().get_node_or_null("Cabin") as MeshInstance3D
     if base != null:
-        var chassis := BoxMesh.new()
-        chassis.size = Vector3(1.60, 0.52, 2.94)
-        base.mesh = chassis
+        base.mesh = Shell.mesh_for_profile(_body_slot)
         base.position = Vector3(0, 0.58, 0)
         base.material_override = _paint
     if cabin != null:
@@ -162,6 +162,11 @@ func set_lane_variant(lane_id: int) -> void:
     # traffic RNG or updating the driver's look on subsequent route steps.
     _color_slot = posmod(lane_id, PALETTE.size())
     _driver_slot = posmod(lane_id * 7 + 3, DRIVER_SHIRTS.size())
+    _body_slot = Shell.profile_for_lane(lane_id)
+    if is_inside_tree() and get_parent() != null:
+        var base := get_parent().get_node_or_null("Visual") as MeshInstance3D
+        if base != null:
+            base.mesh = Shell.mesh_for_profile(_body_slot)
     if _paint != null:
         _paint.albedo_color = PALETTE[_color_slot]
     if _uniform != null:
@@ -188,6 +193,9 @@ func color_variant() -> int:
 
 func driver_variant() -> int:
     return _driver_slot
+
+func body_profile() -> String:
+    return Shell.PROFILES[_body_slot]
 
 func visual_identity() -> Dictionary:
     return {"paint": _color_slot, "driver": _driver_slot}
@@ -579,8 +587,13 @@ func _build_details() -> void:
             Vector3(0.018, 0.029, 0.13), _metal)
         for axle in [-0.95, 0.95]:
             var axle_name: String = "Front" if axle < 0.0 else "Rear"
-            _box(axle_name + "Arch_" + label, Vector3(s * 0.794, 0.59, axle),
-                Vector3(0.06, 0.045, 0.69), _trim)
+            var arch := MeshInstance3D.new()
+            arch.name = axle_name + "Arch_" + label
+            arch.position = Vector3(s * 0.807,0.36,axle)
+            arch.mesh = Shell.wheel_arch(int(side))
+            arch.material_override = _trim
+            arch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+            add_child(arch)
         _box("FogLamp_" + label, Vector3(s * 0.67, 0.37, -1.535),
             Vector3(0.16, 0.065, 0.025), _headlamp)
         # Visual-only wheel face: a centered rim and five spokes sit on

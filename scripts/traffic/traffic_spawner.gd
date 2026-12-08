@@ -315,6 +315,10 @@ func configure(graph: CivicRoadGraph, random_seed: int = 12345, expanded_city: b
 	var proposed_normal_lanes := PackedInt32Array()
 	if expanded_city:
 		for lane_id in graph.sorted_lane_ids():
+			# WORLD-002C2: do not seed NPCs onto new internal junction roads.
+			# These remain reachable as subsequent legal route connections.
+			if lane_id >= 1000:
+				continue
 			var lane: CivicLaneData = graph.get_lane(lane_id)
 			var origin: Vector3 = lane.centerline[0]
 			if (absf(origin.x) >= 119.0 or absf(origin.z) >= 119.0) and lane.centerline[1].length_squared() < origin.length_squared() and lane.is_vehicle_allowed(1) and not lane.is_wrong_way_connector and not graph.outgoing_legal_lanes(lane_id, 1).is_empty():
@@ -734,6 +738,7 @@ func snapshot() -> Dictionary:
 		"schema_version": 1,
 		"seed": seed,
 		"city_mode": city_mode,
+		"road_geometry_revision": road_graph.geometry_revision if road_graph != null else 0,
 		"current_tick": current_tick,
 		"rng_state": str(rng.state),
 		"spawned_total": spawned_total,
@@ -754,6 +759,76 @@ static func _whole(value: Variant, minimum: int, maximum: int) -> bool:
 		return false
 	return float(value) == floorf(float(value))
 
+const LEGACY_MIGRATION_ANCHOR_M: float = 10.0
+const LEGACY_QUEUE_MIN_CENTER_GAP_M: float = 3.50
+
+## Preserve old approach/exit distance near the intersections so a rewind
+## doesn't move a committed car backward over the stop line. The interior
+## of the lane scales between those anchored sections.
+static func _migrate_lane_distance(distance: float, old_m: float, new_m: float) -> float:
+	if is_equal_approx(old_m, new_m):
+		return minf(distance, new_m)
+	var anchor: float = LEGACY_MIGRATION_ANCHOR_M
+	if distance <= anchor:
+		return distance
+	if old_m - distance <= anchor:
+		return new_m - maxf(0.0, old_m - distance)
+	return anchor + (distance - anchor) * (new_m - 2.0 * anchor) / (old_m - 2.0 * anchor)
+
+## Shortening a lane can compress an old queue below the 3 m collider
+## footprint. Leave anchored crossing entries/exits alone; give only the
+## middle of a shortened lane enough bumper room in saved fleet order.
+func _legacy_fleet_placements(data: Dictionary) -> Dictionary:
+	var proposed: Dictionary = {}
+	if int(data.get("road_geometry_revision", 0)) != 0:
+		return {"ok": true, "distances": proposed}
+	var by_lane: Dictionary = {}
+	var cars: Array = data["cars"]
+	for index in range(cars.size()):
+		var item: Dictionary = cars[index]
+		var lane_id: int = int(item["route"][int(item["route_index"])])
+		var lane: CivicLaneData = road_graph.get_lane(lane_id)
+		if lane.previous_length_m <= 0.0:
+			continue
+		var old_m: float = float(item["lane_distance"])
+		var length_m: float = lane.length_m()
+		proposed[index] = _migrate_lane_distance(old_m, lane.previous_length_m, length_m)
+		if length_m < lane.previous_length_m:
+			if not by_lane.has(lane_id):
+				by_lane[lane_id] = []
+			by_lane[lane_id].append({"index": index, "distance": old_m})
+	for lane_id in by_lane:
+		var lane: CivicLaneData = road_graph.get_lane(lane_id)
+		var length_m: float = lane.length_m()
+		var anchor: float = LEGACY_MIGRATION_ANCHOR_M
+		var gap: float = LEGACY_QUEUE_MIN_CENTER_GAP_M
+		var lower: float = anchor
+		var upper: float = length_m - anchor
+		var moved: Array[Dictionary] = []
+		for row in by_lane[lane_id]:
+			var distance: float = float(row["distance"])
+			var migrated: float = float(proposed[row["index"]])
+			if distance <= anchor:
+				lower = maxf(lower, migrated + gap)
+			elif lane.previous_length_m - distance <= anchor:
+				upper = minf(upper, migrated - gap)
+			else:
+				moved.append(row)
+		if moved.is_empty():
+			continue
+		if upper - lower + 0.0001 < float(moved.size() - 1) * gap:
+			return {"ok": false}
+		moved.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return float(a["distance"]) < float(b["distance"]) or (
+				is_equal_approx(float(a["distance"]), float(b["distance"])) and int(a["index"]) < int(b["index"])))
+		for slot in range(moved.size()):
+			var index: int = int(moved[slot]["index"])
+			var highest: float = upper - float(moved.size() - slot - 1) * gap
+			var placed: float = clampf(float(proposed[index]), lower, maxf(lower, highest))
+			proposed[index] = placed
+			lower = placed + gap
+	return {"ok": true, "distances": proposed}
+
 ## Never stage a vehicle or overwrite traffic counters before preflight.
 func can_restore(data: Variant) -> bool:
 	if not (data is Dictionary) or road_graph == null:
@@ -764,6 +839,9 @@ func can_restore(data: Variant) -> bool:
 		return false
 	if not (data.get("city_mode") is bool) or bool(data["city_mode"]) != city_mode:
 		return false
+	if not _whole(data.get("road_geometry_revision", 0), 0, road_graph.geometry_revision):
+		return false
+	var geometry_revision: int = int(data.get("road_geometry_revision", 0))
 	for name in ["current_tick", "spawned_total", "completed_total", "rejected_total"]:
 		if not _whole(data.get(name), 0, 1000000000):
 			return false
@@ -819,12 +897,14 @@ func can_restore(data: Variant) -> bool:
 				return false
 			lanes.append(lane_id)
 		var current_lane: CivicLaneData = road_graph.get_lane(lanes[int(item["route_index"])])
-		if not _finite_number(item.get("lane_distance"), 0.0, current_lane.length_m() + 0.025):
+		var saved_length_m: float = current_lane.previous_length_m if geometry_revision == 0 and (
+			current_lane.previous_length_m > 0.0) else current_lane.length_m()
+		if not _finite_number(item.get("lane_distance"), 0.0, saved_length_m + 0.025):
 			return false
 		# A saved *active* car already at its final endpoint can never
 		# complete: advance_fixed() computes zero desired speed and the
 		# _travel() completion path is not reached. Refuse that ghost car.
-		if int(item["route_index"]) == saved_route.size() - 1 and float(item["lane_distance"]) >= current_lane.length_m() - 0.000001:
+		if int(item["route_index"]) == saved_route.size() - 1 and float(item["lane_distance"]) >= saved_length_m - 0.000001:
 			return false
 	return true
 
@@ -840,6 +920,10 @@ func restore_prepared() -> bool:
 func prepare_restore(data: Variant) -> bool:
 	if restore_prepared() or not can_restore(data):
 		return false
+	var migration: Dictionary = _legacy_fleet_placements(data)
+	if not bool(migration.get("ok", false)):
+		return false
+	var migrant_distances: Dictionary = migration["distances"]
 	var disabled: Array[Dictionary] = []
 	for old in active_vehicles:
 		if not is_instance_valid(old):
@@ -851,7 +935,8 @@ func prepare_restore(data: Variant) -> bool:
 	var staged: Array[CivicVehicleAgent] = []
 	var staged_delay: Dictionary = {}
 	var valid: bool = true
-	for item in data["cars"]:
+	for index in range(data["cars"].size()):
+		var item: Dictionary = data["cars"][index]
 		var parameters: Dictionary = item["profile"]
 		var vehicle_profile := Profile.new()
 		vehicle_profile.maximum_speed_mps = float(parameters["max_speed"])
@@ -873,7 +958,7 @@ func prepare_restore(data: Variant) -> bool:
 			break
 		car.current_route_index = int(item["route_index"])
 		var lane: CivicLaneData = road_graph.get_lane(car.route[car.current_route_index])
-		car.lane_distance_m = minf(float(item["lane_distance"]), lane.length_m())
+		car.lane_distance_m = minf(float(migrant_distances.get(index, item["lane_distance"])), lane.length_m())
 		car.speed_mps = float(item["speed"])
 		car.target_speed_mps = float(item["target_speed"])
 		car.stop_requested = bool(item["stop_requested"])

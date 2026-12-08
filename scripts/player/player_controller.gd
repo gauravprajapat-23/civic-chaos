@@ -47,6 +47,8 @@ const BIKE_ACCEL_MPS2: float = 5.5
 const BIKE_BRAKE_MPS2: float = 12.0
 const BIKE_COAST_MPS2: float = 2.5
 const BIKE_TURN_RATE: float = 1.55
+const BIKE_MAX_LATERAL_ACCEL_MPS2: float = 5.6
+const BIKE_STEER_RESPONSE: float = 14.0
 const BIKE_EXIT_COOLDOWN_S: float = 0.32
 var _bike_exit_cooldown: float = 0.0
 var _bike_pose_blend: float = 0.0
@@ -58,11 +60,16 @@ const BIKE_MOUNT_ANIMATION_S: float = 0.35
 static func bike_steering_delta(axis: float, signed_speed: float, delta: float) -> float:
     if absf(axis) <= 0.05 or absf(signed_speed) <= 0.2 or delta <= 0.0:
         return 0.0
-    return -axis * BIKE_TURN_RATE * delta * clampf(
-        absf(signed_speed) / 4.0, 0.30, 1.0) * signf(signed_speed)
+    var speed: float = absf(signed_speed)
+    # At speed the same steering input gives a wider arc instead of
+    # dragging the bike sideways. At crawl, yaw ramps up continuously.
+    var yaw_rate: float = minf(BIKE_TURN_RATE * clampf((speed - 0.2) / 3.8, 0.0, 1.0),
+        BIKE_MAX_LATERAL_ACCEL_MPS2 / speed)
+    return -clampf(axis, -1.0, 1.0) * yaw_rate * delta * signf(signed_speed)
 var ridden_bike: CivicRideableBike
 var _bike_speed: float = 0.0
 var _bike_heading: float = 0.0
+var _bike_steer: float = 0.0
 var _bike_guard: BoxShape3D
 var _mount_camera_length: float = 4.0
 var _mount_camera_height: float = 1.5
@@ -228,6 +235,7 @@ func mount_bike(bike: CivicRideableBike) -> bool:
         return false
     ridden_bike = bike
     _bike_speed = 0.0
+    _bike_steer = 0.0
     _bike_exit_cooldown = BIKE_EXIT_COOLDOWN_S
     _bike_pose_blend = 0.0
     _bike_dismount_height_blend = 0.0
@@ -276,6 +284,7 @@ func dismount_bike() -> bool:
     global_position = dismount_position
     ridden_bike = null
     _bike_speed = 0.0
+    _bike_steer = 0.0
     _bike_exit_cooldown = BIKE_EXIT_COOLDOWN_S
     _bike_pose_blend = 0.0
     _bike_dismount_height_blend = 1.0
@@ -397,6 +406,24 @@ static func bike_throttle_input(forward_amount: float, reverse_amount: float,
         return -1.0
     return clampf(forward_amount - reverse_amount, -1.0, 1.0)
 
+static func bike_next_speed(speed: float, throttle: float, boost: bool,
+        brake: bool, delta: float) -> float:
+    if delta <= 0.0:
+        return speed
+    if brake:
+        return move_toward(speed, 0.0, BIKE_BRAKE_MPS2 * delta)
+    if absf(throttle) <= 0.05:
+        return move_toward(speed, 0.0, BIKE_COAST_MPS2 * delta)
+    if speed * throttle < 0.0:
+        # Conflicting direction is a stop first, then a new gear next step.
+        return move_toward(speed, 0.0, BIKE_BRAKE_MPS2 * delta)
+    var top_speed: float = BIKE_BOOST_SPEED_MPS if boost else BIKE_MAX_SPEED_MPS
+    var target: float = (top_speed if throttle > 0.0 else BIKE_REVERSE_MPS) * throttle
+    var rate: float = BIKE_ACCEL_MPS2 if throttle > 0.0 else BIKE_BRAKE_MPS2
+    if throttle > 0.0 and absf(target) < absf(speed):
+        rate = BIKE_COAST_MPS2 # Feathering analog throttle isn't the brake.
+    return move_toward(speed, target, rate * delta)
+
 func _advance_bike(delta: float) -> void:
     var controls := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
     # Use independent action strengths so keyboard S is not cancelled by a
@@ -405,16 +432,14 @@ func _advance_bike(delta: float) -> void:
         Input.get_action_strength("move_forward"),
         Input.get_action_strength("move_back"),
         Input.is_physical_key_pressed(KEY_S))
-    if Input.is_action_pressed("jump"):
-        _bike_speed = move_toward(_bike_speed, 0.0, BIKE_BRAKE_MPS2 * delta)
-    elif throttle > 0.05:
-        var top_speed: float = BIKE_BOOST_SPEED_MPS if Input.is_action_pressed("sprint") else BIKE_MAX_SPEED_MPS
-        _bike_speed = move_toward(_bike_speed, top_speed * throttle, BIKE_ACCEL_MPS2 * delta)
-    elif throttle < -0.05:
-        _bike_speed = move_toward(_bike_speed, BIKE_REVERSE_MPS * throttle, BIKE_BRAKE_MPS2 * delta)
-    else:
-        _bike_speed = move_toward(_bike_speed, 0.0, BIKE_COAST_MPS2 * delta)
-    var proposed_heading: float = _bike_heading + bike_steering_delta(controls.x, _bike_speed, delta)
+    var brake: bool = Input.is_action_pressed("jump")
+    var previous_speed: float = _bike_speed
+    var braking: bool = brake or previous_speed * throttle < -0.01
+    _bike_speed = bike_next_speed(previous_speed, throttle, Input.is_action_pressed("sprint"), brake, delta)
+    _bike_steer = lerpf(_bike_steer, controls.x, 1.0 - exp(-BIKE_STEER_RESPONSE * delta))
+    if absf(_bike_steer) < 0.015:
+        _bike_steer = 0.0
+    var proposed_heading: float = _bike_heading + bike_steering_delta(_bike_steer, _bike_speed, delta)
     # An occupied front wheel must not cancel straight reverse.
     # Unsafe steering is rejected independently of reverse torque.
     var turning_blocked: bool = false
@@ -456,7 +481,7 @@ func _advance_bike(delta: float) -> void:
         var forward: Vector3 = Vector3(-sin(_bike_heading), 0, -cos(_bike_heading))
         var signed_travel: float = displacement.dot(forward)
         ridden_bike.animate_wheels(signed_travel)
-        ridden_bike.update_ride_visuals(controls.x, _bike_speed, delta, signed_travel)
+        ridden_bike.update_ride_visuals(_bike_steer, _bike_speed, delta, signed_travel, braking)
         # VEHICLE-RIDE-05D: chase framing responds to speed and reverses
         # smoothly, while the actual collision-aware spring arm stays active.
         spring_arm.spring_length = lerpf(spring_arm.spring_length,
@@ -465,7 +490,7 @@ func _advance_bike(delta: float) -> void:
         camera_pivot.position.y = lerpf(camera_pivot.position.y,
             2.0 + clampf(absf(_bike_speed) / BIKE_MAX_SPEED_MPS, 0.0, 1.0) * 0.14,
             minf(1.0, delta * 3.0))
-        ridden_bike.set_braking(Input.is_action_pressed("jump") or throttle < -0.05)
+        ridden_bike.set_braking(braking)
     visual.rotation.y = _bike_heading - global_rotation.y
     _bike_pose_blend = minf(1.0, _bike_pose_blend + delta / BIKE_MOUNT_ANIMATION_S)
     visual.position.y = lerpf(0.9, 1.33, _bike_pose_blend)
@@ -776,8 +801,6 @@ func try_interact() -> void:
             return
     interaction_message.emit("No interaction available")
 
-## Optional aim assistance applies ONLY to cleanup mission objects. It
-## never reaches through walls or changes the general E ray interaction.
 func _nearby_rideable_bike() -> CivicRideableBike:
     var nearest: CivicRideableBike
     var best: float = CivicRideableBike.MOUNT_DISTANCE_M
@@ -799,6 +822,8 @@ func _nearby_rideable_bike() -> CivicRideableBike:
         best = distance
     return nearest
 
+## Aim assistance remains restricted to real, nonblocking civic actions.
+## It does not reach through walls or change general E/USE ray interaction.
 func _nearby_cleanup_target() -> Node3D:
     var forward: Vector3 = -camera.global_transform.basis.z
     forward.y = 0.0
@@ -807,7 +832,9 @@ func _nearby_cleanup_target() -> Node3D:
     forward = forward.normalized()
     var closest: Node3D = null
     var best_distance: float = INF
-    for node in get_tree().get_nodes_in_group("civic_cleanup_targets"):
+    var targets: Array[Node] = get_tree().get_nodes_in_group("civic_cleanup_targets")
+    targets.append_array(get_tree().get_nodes_in_group("civic_riverfront_targets"))
+    for node in targets:
         var candidate := node as Node3D
         if candidate == null or not candidate.visible or not candidate.has_method("interact"):
             continue

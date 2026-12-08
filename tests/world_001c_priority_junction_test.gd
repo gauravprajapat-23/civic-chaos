@@ -1,5 +1,5 @@
 extends SceneTree
-## WORLD-001C: only the pilot T has yield priority; the city still
+## WORLD-001C: the original pilot T still has yield priority; the city
 ## enforces occupancy, exit spillback, and independent outer signals.
 const Network = preload("res://scripts/world/city_network_definition.gd")
 const Builder = preload("res://scripts/world/junction_builder.gd")
@@ -31,15 +31,15 @@ func _run() -> void:
     _check(Local.is_priority_t(node), "pilot T is not classified as a give-way junction")
     _check(not Local.is_priority_t(Vector3(0, 0, 0)),
         "center signal lost authority")
-    _check(not Local.is_priority_t(Vector3(46, 0, 46)),
-        "unrelated outer intersection was unexpectedly converted")
+    _check(Local.is_priority(Vector3(46, 0, 46)) and not Local.is_priority_t(Vector3(46, 0, 46)),
+        "local four-way junction should yield without masquerading as a T")
     _check(not Local.is_priority_t(Vector3(77, 0, 88)),
         "unmapped road position accepted as T junction")
     var total_t: int = 0
     for item in Network.nodes():
         if item["junction_type"] == Network.PRIORITY_T:
             total_t += 1
-    _check(total_t == 1, "more than the one verified T junction was converted")
+    _check(total_t == 8, "local T classification no longer matches the physical street topology")
 
     var graph: CivicRoadGraph = Builder.make_city_graph()
     _check(graph.validate().is_empty(), "existing directed city graph invalid")
@@ -101,14 +101,13 @@ func _run() -> void:
         "T junction permitted downstream gridlock")
     downstream.active = false
 
-    # Other outer junctions must still honor their old timed red phases.
-    var unaffected: CivicLaneData = graph.get_lane(100)
+    # A different corner has no hidden red phase, but must still arbitrate.
+    var unaffected: CivicLaneData = graph.get_lane(101)
     var other: CivicVehicleAgent = _car(unaffected, unaffected.length_m() - 6.0)
     var unaffected_fleet: Array[CivicVehicleAgent] = [other]
     var normal: Dictionary = Outer.disposition(other, graph, unaffected_fleet, 160)
-    var must_hold: bool = Outer.aspect(Outer.approach_for_lane(unaffected), 160) != "green"
-    _check(bool(normal.get("yield", false)) == must_hold,
-        "existing signalized outer approach behavior changed")
+    _check(normal.get("controlled", false) and not normal.get("yield", true),
+        "empty bend should retain conflict protection without a red phase")
 
     _check(StopDiag.outer_reason("priority_t_yield") == "junction_yield",
         "real T-junction hold reason is lost in diagnostics")
@@ -154,8 +153,8 @@ func _run() -> void:
     var lamps: CivicOuterTrafficLights = Lights.new()
     root.add_child(lamps)
     await process_frame
-    _check(lamps.head_count() == 92,
-        "removed outer lights beyond the four on the single priority T")
+    _check(lamps.head_count() == 6,
+        "outer light heads must only serve the two arterial T junctions")
     _check(lamps.displayed_tick == 0,
         "outer signal presentation failed to initialize")
     lamps.queue_free()
@@ -168,3 +167,4 @@ func _run() -> void:
     else:
         print("CIVIC_CHAOS_WORLD_001C_PRIORITY_FAIL %d" % failures)
     quit(0 if failures == 0 else 1)
+

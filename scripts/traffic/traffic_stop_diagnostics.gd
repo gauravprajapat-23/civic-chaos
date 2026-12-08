@@ -37,7 +37,7 @@ static func outer_reason(reason: String) -> String:
             return "outbound_blocked"
         "higher_priority_approach", "higher_priority_lane", "higher_priority_slot":
             return "outer_priority"
-        "priority_t_yield":
+        "priority_t_yield", "local_priority_yield", "bend_yield":
             return "junction_yield"
     return ""
 

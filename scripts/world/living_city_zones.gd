@@ -3,11 +3,20 @@ extends RefCounted
 ## GAME-025-03 — non-authoritative, offline neighborhood destinations.
 ## Shared by visual signposts, map routing and discovery. All markers are
 ## placed on existing walking-area locations, not the driving lanes.
+const NorthYard = preload("res://scripts/world/world_003_north_yard.gd")
+const Garden = preload("res://scripts/world/world_006_community_garden.gd")
+const South = preload("res://scripts/world/world_005_south_riverfront.gd")
 const LOCATIONS: Array[Dictionary] = [
-    {"id": "garden", "title": "Community Garden", "description": "Visit the public planting area.", "position": Vector3(13.0, 0.0, -33.0), "color": Color(0.28, 0.76, 0.43)},
+    {"id": "garden", "title": "Community Garden", "description": "Enter the permanent public planting area from the west sidewalk.", "position": Garden.CENTER, "arrival": Garden.WEST_APPROACH, "walk_hint": "Walk in from the west sidewalk or north gate", "color": Color(0.28, 0.76, 0.43)},
     {"id": "kiosk", "title": "Community Kiosk", "description": "Explore the neighborhood information point.", "position": Vector3(33.0, 0.0, 13.0), "color": Color(0.25, 0.68, 0.88)},
     {"id": "solar", "title": "Solar Corner", "description": "Discover the solar lighting demonstration.", "position": Vector3(-33.0, 0.0, 13.0), "color": Color(0.97, 0.76, 0.24)},
-    {"id": "south", "title": "South Market Walk", "description": "Explore the south market sidewalk.", "position": Vector3(11.0, 0.0, 31.5), "color": Color(0.90, 0.56, 0.34)}
+    {"id": "south", "title": "South Market Walk", "description": "Explore the south market sidewalk.", "position": Vector3(11.0, 0.0, 31.5), "color": Color(0.90, 0.56, 0.34)},
+    {"id": "north_arcade", "title": "North Market Arcade", "description": "Cross the north city boundary and explore the old market on foot.", "position": NorthYard.MARKET_POI, "color": Color(0.84, 0.62, 0.40), "on_foot": true},
+    {"id": "north_depot", "title": "Old Depot Yard", "description": "Follow either north pedestrian entrance to the historic depot.", "position": NorthYard.DEPOT_POI, "color": Color(0.62, 0.75, 0.60), "on_foot": true},
+    {"id": "riverfront_park", "title": "Riverfront Park", "description": "Visit the rain garden and follow the quiet walking loop.",
+        "position": South.PARK_ACTION, "arrival": South.WEST_ARRIVAL, "walk_hint": "Follow the dashed footpath through either garden entrance", "color": Color(0.52, 0.84, 0.61)},
+    {"id": "station_mall", "title": "Station Mall", "description": "Enter the open atrium and explore its shops and seating.",
+        "position": South.MALL_ACTION, "arrival": South.EAST_ARRIVAL, "walk_hint": "Follow the dashed footpath to the city-side or waterfront door", "color": Color(0.67, 0.82, 0.99)}
 ]
 const DISCOVERY_RADIUS_M: float = 5.0
 

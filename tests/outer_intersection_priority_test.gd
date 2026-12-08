@@ -12,7 +12,7 @@ func _run() -> void:
     if not graph.validate().is_empty():
         _fail("outer junction fixture graph invalid")
         return
-    var node := Vector3(46.0, 0.0, 46.0)
+    var node := Vector3(-120.0, 0.0, 0.0)
     var ns: Array[CivicLaneData] = []
     var ew: Array[CivicLaneData] = []
     for lane_id in graph.sorted_lane_ids():
@@ -23,8 +23,8 @@ func _run() -> void:
             ns.append(lane)
         elif Priority.axis_for_lane(lane) == "ew":
             ew.append(lane)
-    if ns.size() != 2 or ew.size() != 2:
-        _fail("outer four-way junction did not have two routes on each axis")
+    if ns.size() != 2 or ew.size() != 1:
+        _fail("arterial T should have N, E and S approaches")
         return
     var central: CivicLaneData
     for lane_id in graph.sorted_lane_ids():
@@ -35,25 +35,7 @@ func _run() -> void:
     if central == null or Priority.is_controlled(central):
         _fail("outer policy unexpectedly took over central signal")
         return
-    var counts: Dictionary = {"N": 0, "E": 0, "S": 0, "W": 0}
-    var all_red: int = 0
-    for tick in range(Priority.PERIOD_TICKS):
-        var granted: int = 0
-        for approach in ["N", "E", "S", "W"]:
-            if Priority.aspect(approach, tick) == "green":
-                granted += 1
-                counts[approach] = int(counts[approach]) + 1
-        if granted > 1:
-            _fail("multiple outer approaches green at tick " + str(tick))
-            return
-        all_red += int(granted == 0)
-    if all_red != Priority.CLEARANCE_TICKS * 4:
-        _fail("outer four-way clearance duration incorrect")
-        return
-    for direction in counts:
-        if int(counts[direction]) != Priority.GREEN_TICKS:
-            _fail("missing six-second green for " + direction)
-            return
+    # Phase coverage is exercised in outer_signal_10_four_approach_test.
     for lane in ns:
         if Priority.approach_for_lane(lane) == "N":
             ns = [lane]
@@ -80,11 +62,11 @@ func _run() -> void:
     if _stops(spawner, north_car) or not _stops(spawner, east_car):
         _fail("first NS phase failed to stop the perpendicular EW approach")
         return
-    spawner.current_tick = 120
+    spawner.current_tick = 140
     if not _stops(spawner, north_car) or not _stops(spawner, east_car):
         _fail("all-red clearance did not hold both approaches")
         return
-    spawner.current_tick = 160
+    spawner.current_tick = 180
     if not _stops(spawner, north_car) or _stops(spawner, east_car):
         _fail("east-exclusive phase did not reverse approach right-of-way")
         return
@@ -138,11 +120,11 @@ func _run() -> void:
     east_car.lane_distance_m = ew[0].length_m() - 7.0
     spawner.active_vehicles.append(north_car)
     spawner.active_vehicles.append(east_car)
-    spawner.current_tick = 160
+    spawner.current_tick = 180
     if not Priority.occupies(north_car, graph, node) or not _stops(spawner, east_car):
         _fail("car already entering a crossing did not block a new green arrival")
         return
-    if Priority.disposition(north_car, graph, spawner.active_vehicles, 160).get("reason") != "already_entered":
+    if Priority.disposition(north_car, graph, spawner.active_vehicles, 180).get("reason") != "already_entered":
         _fail("committed car was abruptly stopped when its light switched")
         return
     var onward: Array[int] = graph.outgoing_legal_lanes(ns[0].lane_id, 1)
@@ -162,9 +144,9 @@ func _run() -> void:
 
     # There must be no hidden policy state to diverge after F5/F9 clock
     # rewind; the same slots/lanes/tick produce the same decision.
-    var before: Dictionary = Priority.disposition(east_car, graph, spawner.active_vehicles, 160)
+    var before: Dictionary = Priority.disposition(east_car, graph, spawner.active_vehicles, 180)
     Priority.disposition(east_car, graph, spawner.active_vehicles, 319)
-    var after: Dictionary = Priority.disposition(east_car, graph, spawner.active_vehicles, 160)
+    var after: Dictionary = Priority.disposition(east_car, graph, spawner.active_vehicles, 180)
     if before != after or not before.get("controlled", false):
         _fail("fixed-tick replay changed after an unpersisted policy update")
         return
@@ -222,3 +204,4 @@ func _stops(spawner: CivicTrafficSpawner, car: CivicVehicleAgent) -> bool:
 func _fail(reason: String) -> void:
     push_error(reason)
     quit(1)
+

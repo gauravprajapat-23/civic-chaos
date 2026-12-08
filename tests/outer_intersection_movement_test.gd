@@ -1,5 +1,5 @@
 extends SceneTree
-## AUD2-MAP-03: actual collidable vehicles exercise an outer four-way junction.
+## AUD2-MAP-03: actual collidable vehicles exercise an arterial T junction.
 ## The test is physics-frame driven; no direct-space queries from idle loops.
 const Builder = preload("res://scripts/world/junction_builder.gd")
 const Spawner = preload("res://scripts/traffic/traffic_spawner.gd")
@@ -15,7 +15,7 @@ func _run() -> void:
     if not graph.validate().is_empty():
         _fail("invalid city graph")
         return
-    var junction := Vector3(46.0, 0.0, 46.0)
+    var junction := Vector3(-120.0, 0.0, 0.0)
     var north_lane: CivicLaneData
     var east_lane: CivicLaneData
     for lane_id in graph.sorted_lane_ids():
@@ -61,7 +61,7 @@ func _run() -> void:
     var ew_entered := false
     var ns_advanced := false
     var ew_advanced := false
-    for tick in range(1, 261):
+    for tick in range(1, 321):
         # All collision queries and transforms are evaluated at real physics
         # boundaries, not from an idle callback with a potentially locked space.
         await physics_frame
@@ -80,7 +80,7 @@ func _run() -> void:
             ns_advanced = ns_advanced or (ns_out and ns.lane_distance_m > Priority.EXIT_CLEARANCE_M)
         if is_instance_valid(ew) and ew.active:
             var ew_out: bool = ew.current_route_index > 0
-            if tick < 160 and ew.lane_distance_m > east_lane.length_m() - Priority.STOP_LINE_M + 0.06:
+            if tick < 180 and ew.lane_distance_m > east_lane.length_m() - Priority.STOP_LINE_M + 0.06:
                 _fail("EW vehicle entered before its own green")
                 return
             ew_entered = ew_entered or ew_out
@@ -123,3 +123,4 @@ func _make_car(spawner: CivicTrafficSpawner, graph: CivicRoadGraph, lane: CivicL
 func _fail(reason: String) -> void:
     push_error(reason)
     quit(1)
+

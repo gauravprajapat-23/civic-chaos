@@ -3,9 +3,18 @@ class_name CivicNeighborhood
 extends Node3D
 ## Reusable deterministic district around the existing four-way junction.
 ## The playable traffic graph and district roads share one set of city axes.
+const CityNetwork = preload("res://scripts/world/city_network_definition.gd")
 const CityRoadLayout = preload("res://scripts/world/city_road_layout.gd")
 const OrganicRoad = preload("res://scripts/world/organic_road_geometry.gd")
 const Details = preload("res://scripts/world/neighborhood_details.gd")
+const World002Layout = preload("res://scripts/world/world_002_building_layout.gd")
+const World002Facades = preload("res://scripts/world/world_002_facade_identity.gd")
+const South = preload("res://scripts/world/world_005_south_riverfront.gd")
+const NorthYard = preload("res://scripts/world/world_003_north_yard.gd")
+const CityInfill = preload("res://scripts/world/city_block_infill.gd")
+const World002Spaces = preload("res://scripts/world/world_002_public_spaces.gd")
+const World002Curves = preload("res://scripts/world/world_002_road_curves.gd")
+const NeighborhoodLink = preload("res://scripts/world/world_002_neighborhood_connector.gd")
 @export var district_extent: float = 120.0
 @export var road_width: float = 8.0
 @export var sidewalk_width: float = 2.0
@@ -27,6 +36,9 @@ func rebuild() -> void:
     var terrain_half: float = half + 24.0
     _block("TerrainGround", Vector3(0, -0.30, 0), Vector3(terrain_half * 2.0, 0.5, terrain_half * 2.0))
     _world_boundary(terrain_half)
+    if NorthYard.enabled(district_extent, road_width):
+        NorthYard.build(self)
+        South.build(self)
     _block("NorthRoad", Vector3(0, -0.005, -half * 0.5), Vector3(road_width, 0.08, half))
     _block("SouthRoad", Vector3(0, -0.005, half * 0.5), Vector3(road_width, 0.08, half))
     _block("EastRoad", Vector3(half * 0.5, -0.012, 0), Vector3(half, 0.08, road_width))
@@ -43,7 +55,10 @@ func rebuild() -> void:
             var center := Vector3(float(x) * (road_half + 9.0), height * 0.5, float(z) * (road_half + 9.0))
             _block("Building_%d_%d" % [x, z], center, Vector3(width, height, width))
     _outer_blocks(half)
+    _northwest_replacement_streets()
     _organic_road_pilot()
+    _world002_east_curves()
+    _world002_connected_roads()
     _lane_markings(half, road_half)
     _curb_accents(half, road_half)
     _stop_bars(road_half)
@@ -51,6 +66,10 @@ func rebuild() -> void:
     # Purely visual neighborhood identity; roads, curb collision and saved
     # mission anchors stay owned by their existing systems.
     Details.build(self)
+    # WORLD-002B: visual-only public spaces in validated empty blocks.
+    World002Spaces.build(self)
+    if CityRoadLayout.valid_district_dimensions(district_extent, road_width):
+        CityInfill.build(self)
     # Paint individual zebra stripes instead of a single white slab.
     var crossing_material := _material(Color(0.96, 0.96, 0.91))
     for arm in range(4):
@@ -91,7 +110,9 @@ func _challenge_road_markings() -> void:
     var white := _material(Color(0.96, 0.93, 0.82))
     var dark := _material(Color(0.15, 0.17, 0.18))
     var index: int = 0
-    for section in CityRoadLayout.challenge_segments():
+    for section in CityNetwork.roads():
+        if not bool(section["challenge"]):
+            continue
         var start: Vector3 = section["start"]
         var finish: Vector3 = section["end"]
         var axis: Vector3 = (finish - start).normalized()
@@ -184,26 +205,160 @@ func _outer_blocks(half: float) -> void:
             _block("PerimeterRoad_PilotCap", Vector3(axis, -0.018,
                 -CityRoadLayout.EXTENT_M - road_width * 0.25),
                 Vector3(road_width, 0.08, road_width * 0.5))
+        elif is_equal_approx(axis, CityRoadLayout.EXTENT_M):
+            # WORLD-002C: split east perimeter where the authoritative
+            # street now bends inward. Old straight asphalt must NOT sit
+            # underneath curved drivable/physical roads.
+            _block("PerimeterRoad_NS_1",
+                Vector3(axis, -0.018, 0), Vector3(road_width, 0.08, 92.0))
+            _block("PerimeterRoad_EastNorthCap",
+                Vector3(axis, -0.018, -half - road_width * 0.25),
+                Vector3(road_width, 0.08, road_width * 0.5))
+            _block("PerimeterRoad_EastSouthCap",
+                Vector3(axis, -0.018, half + road_width * 0.25),
+                Vector3(road_width, 0.08, road_width * 0.5))
+        elif is_equal_approx(axis, -CityRoadLayout.SECONDARY_M):
+            # Retire the negative halves of the two continuous old streets.
+            # Only their unchanged positive sections and tiny perimeter caps survive.
+            var positive: float = half + road_width * 0.5
+            _block("SecondaryRoad_NS_-1", Vector3(axis, -0.018, positive * 0.5),
+                Vector3(road_width, 0.08, positive))
+            _block("SecondaryRoad_EW_-1", Vector3(positive * 0.5, -0.026, axis),
+                Vector3(positive, 0.08, road_width))
+            _block("SecondaryRoad_NorthCap", Vector3(axis, -0.018, -half - road_width * 0.25),
+                Vector3(road_width, 0.08, road_width * 0.5))
+            _block("SecondaryRoad_WestCap", Vector3(-half - road_width * 0.25, -0.026, axis),
+                Vector3(road_width * 0.5, 0.08, road_width))
         else:
             _block("%s_NS_%d" % [category, side],
                 Vector3(axis, -0.018, 0), Vector3(road_width, 0.08, span))
-        _block("%s_EW_%d" % [category, side],
-            Vector3(0, -0.026, axis), Vector3(span, 0.08, road_width))
-    var coordinates := [-72.0, -24.0, 24.0, 72.0]
-    for row in range(coordinates.size()):
-        for column in range(coordinates.size()):
-            var x: float = coordinates[column]
-            var z: float = coordinates[row]
-            if absf(x) > half - 15.0 or absf(z) > half - 15.0:
-                continue
-            var variant: int = (row * 3 + column) % 4
-            var height: float = building_height * [0.9, 1.2, 1.5, 1.05][variant]
-            var width: float = [10.0, 12.0, 9.0, 11.0][variant]
+        if not is_equal_approx(axis, -CityRoadLayout.SECONDARY_M):
+            _block("%s_EW_%d" % [category, side],
+                Vector3(0, -0.026, axis), Vector3(span, 0.08, road_width))
+    # WORLD-002A: vary the REAL physical outer-building footprints.
+    # Every placement is deterministic and separated from active road axes.
+    # The historical node names/park anchor remain stable for older scenes.
+    if not World002Layout.valid_layout(building_height):
+        push_error("WORLD-002A: invalid outer-building placement")
+        return
+    for row in range(World002Layout.BASES.size()):
+        for column in range(World002Layout.BASES.size()):
             if row == 1 and column == 2:
-                _park_block(Vector3(x, 0, z))
-            else:
-                _block("OuterBuilding_%d_%d" % [row, column],
-                    Vector3(x, height * 0.5, z), Vector3(width, height, width))
+                _park_block(Vector3(World002Layout.BASES[column], 0,
+                    World002Layout.BASES[row]))
+                continue
+            var layout: Dictionary = World002Layout.building(
+                row, column, building_height)
+            _block(str(layout["name"]), layout["center"], layout["size"])
+            var building: Node3D = get_node_or_null(str(layout["name"])) as Node3D
+            _apply_building_facade(building, layout["size"], str(layout["style"]), row * 4 + column)
+
+## The graph's four authoritatively moved edges own road, collision and feet.
+## Their old straight strips are absent, not buried under new asphalt.
+func _northwest_replacement_streets() -> void:
+    var road_paint := _material(Color(0.15, 0.18, 0.21))
+    var walkway_paint := _material(Color(0.65, 0.65, 0.60))
+    var curb_paint := _material(Color(0.77, 0.74, 0.66))
+    var stripe_paint := _material(Color(0.90, 0.84, 0.66))
+    for edge in CityNetwork.roads():
+        if not bool(edge.get("nw_staggered", false)):
+            continue
+        var begin: Vector3 = edge["start"]
+        var finish: Vector3 = edge["end"]
+        var mid: Vector3 = (begin + finish) * 0.5
+        var forward: Vector3 = (finish - begin).normalized()
+        var lateral := Vector3(forward.z, 0, -forward.x)
+        var length_m: float = begin.distance_to(finish)
+        var lane_id: int = int(edge["lane_forward"])
+        _nw_slab("NWStaggerRoad_%d" % lane_id, mid + Vector3.UP * -0.012,
+            Vector3(road_width, 0.08, length_m), forward, road_paint, true)
+        for side in [-1.0, 1.0]:
+            var offset: Vector3 = lateral * float(side)
+            _nw_slab("NWFootpath_%d_%d" % [lane_id, int(side)],
+                mid + offset * (road_width * 0.5 + sidewalk_width * 0.5) + Vector3.UP * 0.012,
+                Vector3(sidewalk_width, 0.04, length_m - 13.0), forward, walkway_paint, true)
+            _nw_slab("NWCurb_%d_%d" % [lane_id, int(side)],
+                mid + offset * (road_width * 0.5 + 0.08) + Vector3.UP * 0.064,
+                Vector3(0.16, 0.10, length_m - 13.0), forward, curb_paint, false)
+        for step in range(1, int(length_m / 6.0)):
+            var along_m: float = float(step) * 6.0
+            if along_m <= 7.0 or length_m - along_m <= 7.0:
+                continue
+            _nw_slab("NWDash_%d_%d" % [lane_id, step],
+                begin + forward * along_m + Vector3.UP * 0.035,
+                Vector3(0.12, 0.012, 2.0), forward, stripe_paint, false)
+        var junction_a: bool = str(edge["from_node"]) == CityNetwork.NW_JUNCTION_ID
+        var at: Vector3 = begin + forward * 6.55 if junction_a else finish - forward * 6.55
+        for stripe in range(7):
+            _nw_slab("NWCrosswalk_%d_%d" % [lane_id, stripe],
+                at + lateral * (float(stripe - 3) * 1.04) + Vector3.UP * 0.04,
+                Vector3(0.62, 0.012, 1.55), forward, stripe_paint, false)
+    var center: Vector3 = CityNetwork.NW_STAGGERED_POSITION
+    _nw_slab("NWStaggerJunction", center + Vector3.UP * -0.010,
+        Vector3(9.0, 0.08, 9.0), Vector3.FORWARD, road_paint, true)
+
+func _nw_slab(label: String, at: Vector3, dimensions: Vector3, forward: Vector3,
+        paint: StandardMaterial3D, solid: bool) -> void:
+    if solid:
+        _block(label, at, dimensions)
+        var slab: Node3D = get_node(NodePath(label)) as Node3D
+        slab.rotation.y = atan2(-forward.x, -forward.z)
+        (slab.get_node("MeshInstance3D") as MeshInstance3D).material_override = paint
+    else:
+        _facade_panel(self, label, at, dimensions, paint)
+        var accent: Node3D = get_node(NodePath(label)) as Node3D
+        accent.rotation.y = atan2(-forward.x, -forward.z)
+
+## WORLD-002C: actual drivable east-perimeter S-bends, using the
+## SAME points as the road graph, map and NPC lane offset calculation.
+## Underlying original straight road portions are removed above.
+func _world002_east_curves() -> void:
+    for entry in [
+        [World002Curves.NORTH_START, World002Curves.NORTH_END],
+        [World002Curves.SOUTH_START, World002Curves.SOUTH_END]
+    ]:
+        var start: Vector3 = entry[0]
+        var finish: Vector3 = entry[1]
+        var asphalt: ArrayMesh = World002Curves.asphalt_mesh(start, finish)
+        var body := StaticBody3D.new()
+        body.name = "World002EastRoad_%s" % ("North" if start.z < 0.0 else "South")
+        add_child(body)
+        var mesh := MeshInstance3D.new()
+        mesh.name = "Asphalt"
+        mesh.mesh = asphalt
+        mesh.material_override = _material(Color(0.15, 0.18, 0.21))
+        body.add_child(mesh)
+        var collider := CollisionShape3D.new()
+        collider.name = "CollisionShape3D"
+        collider.shape = asphalt.create_trimesh_shape()
+        body.add_child(collider)
+
+## WORLD-002C2: connected low-speed streets. They share the same
+## world-space sampled geometry with CivicCityNetworkDefinition and NPC
+## lane data. Old northern-road asphalt continues at the joining nodes.
+func _world002_connected_roads() -> void:
+    if not NeighborhoodLink.valid_clearances():
+        push_error("WORLD-002C2: neighborhood connector obstructs a plot")
+        return
+    for edge in NeighborhoodLink.road_definitions():
+        var surface: ArrayMesh = NeighborhoodLink.asphalt_mesh(
+            edge["start"], edge["end"])
+        var body := StaticBody3D.new()
+        body.name = "World002ConnectedRoad_%d" % int(edge["lane_forward"])
+        add_child(body)
+        var mesh := MeshInstance3D.new()
+        mesh.name = "Asphalt"
+        mesh.mesh = surface
+        mesh.material_override = _material(Color(0.19, 0.23, 0.26))
+        body.add_child(mesh)
+        var collider := CollisionShape3D.new()
+        collider.name = "CollisionShape3D"
+        collider.shape = surface.create_trimesh_shape()
+        body.add_child(collider)
+    var marker := Node3D.new()
+    marker.name = "World002NeighborhoodJunction"
+    marker.position = NeighborhoodLink.JUNCTION
+    add_child(marker)
 
 ## Shared pilot asphalt, using the exact polyline that generates both
 ## traffic directions. A real trimesh static collider supports foot/bike/
@@ -223,24 +378,6 @@ func _organic_road_pilot() -> void:
     collider.name = "CollisionShape3D"
     collider.shape = asphalt.create_trimesh_shape()
     body.add_child(collider)
-    # The north endpoint joins an EXISTING, already connected three-arm
-    # perimeter junction. Mark its form without adding a fake signal or
-    # bypassing its current safe priority controller.
-    var sign := Node3D.new()
-    sign.name = "OrganicWestTJunctionMarker"
-    sign.position = Vector3(-110.0, 0.0, -40.0)
-    add_child(sign)
-    _facade_panel(sign, "SignPost", Vector3(0, 1.0, 0),
-        Vector3(0.10, 2.0, 0.10), _material(Color(0.25, 0.30, 0.32)))
-    _facade_panel(sign, "SignFace", Vector3(0, 2.05, 0),
-        Vector3(1.7, 0.7, 0.12), _material(Color(0.89, 0.85, 0.65)))
-    var caption := Label3D.new()
-    caption.name = "TJunctionCaption"
-    caption.text = "GIVE WAY"
-    caption.font_size = 34
-    caption.pixel_size = 0.004
-    caption.position = Vector3(0, 2.04, 0.075)
-    sign.add_child(caption)
 
 func _park_block(center: Vector3) -> void:
     _block("CommunityPark", center + Vector3(0, -0.06, 0), Vector3(24.0, 0.12, 24.0))
@@ -252,7 +389,22 @@ func _world_boundary(terrain_half: float) -> void:
     var wall_height: float = 9.0
     for side in [-1, 1]:
         var sign_value: float = float(side)
-        _boundary_wall("BoundaryEW_%d" % side, Vector3(0, wall_height * 0.5, sign_value * terrain_half), Vector3(terrain_half * 2.0, wall_height, 2.0))
+        if side < 0 and NorthYard.enabled(district_extent, road_width):
+            var spans: Array[Vector2] = NorthYard.wall_spans(terrain_half)
+            for index in range(spans.size()):
+                var span: Vector2 = spans[index]
+                _boundary_wall("BoundaryEW_North_%d" % index,
+                    Vector3((span.x + span.y) * 0.5, wall_height * 0.5, -terrain_half),
+                    Vector3(span.y - span.x, wall_height, 2.0))
+        elif side > 0 and NorthYard.enabled(district_extent, road_width):
+            var spans: Array[Vector2] = South.wall_spans(terrain_half)
+            for index in range(spans.size()):
+                var span: Vector2 = spans[index]
+                _boundary_wall("BoundaryEW_South_%d" % index,
+                    Vector3((span.x + span.y) * 0.5, wall_height * 0.5, terrain_half),
+                    Vector3(span.y - span.x, wall_height, 2.0))
+        else:
+            _boundary_wall("BoundaryEW_%d" % side, Vector3(0, wall_height * 0.5, sign_value * terrain_half), Vector3(terrain_half * 2.0, wall_height, 2.0))
         _boundary_wall("BoundaryNS_%d" % side, Vector3(sign_value * terrain_half, wall_height * 0.5, 0), Vector3(2.0, wall_height, terrain_half * 2.0))
 
 func _boundary_wall(wall_name: String, center: Vector3, dimensions: Vector3) -> void:
@@ -295,12 +447,11 @@ func _block(block_name: String, center: Vector3, size: Vector3) -> void:
     elif block_name.begins_with("Sidewalk"):
         mesh.material_override = _material(Color(0.64, 0.65, 0.61))
     elif block_name.begins_with("Building_") or block_name.begins_with("OuterBuilding_"):
-        var building_colors := [Color(0.83, 0.59, 0.42), Color(0.58, 0.69, 0.72), Color(0.78, 0.74, 0.61), Color(0.71, 0.64, 0.76)]
-        var color_index: int = (int(center.x > 0.0) + 2 * int(center.z > 0.0)) % building_colors.size()
-        mesh.material_override = _material(building_colors[color_index])
-    if block_name.begins_with("Building_") or block_name.begins_with("OuterBuilding_"):
         mesh.add_to_group("lod_meshes")
-        _decorate_building(body, size)
+        if block_name.begins_with("Building_"):
+            var style_index: int = int(center.x > 0.0) + 2 * int(center.z > 0.0)
+            var styles := ["market", "mixed", "residential", "civic"]
+            _apply_building_facade(body, size, styles[style_index], style_index)
 
 func _material(color: Color) -> StandardMaterial3D:
     var material := StandardMaterial3D.new()
@@ -355,40 +506,11 @@ func _curb_accents(half: float, road_half: float) -> void:
                 Vector3(middle, 0.13, offset),
                 Vector3(length, 0.18, 0.16), curb_material)
 
-func _decorate_building(building: Node3D, size: Vector3) -> void:
-    var glass := _material(Color(0.17, 0.31, 0.40))
-    var frame := _material(Color(0.91, 0.88, 0.78))
-    var roof := _material(Color(0.30, 0.32, 0.35))
-    var trim := MeshInstance3D.new()
-    trim.name = "RoofTrim"
-    var trim_mesh := BoxMesh.new()
-    trim_mesh.size = Vector3(size.x + 0.5, 0.3, size.z + 0.5)
-    trim.mesh = trim_mesh
-    trim.position.y = size.y * 0.5 + 0.15
-    trim.material_override = roof
-    building.add_child(trim)
-    var floor_count: int = maxi(1, int(size.y / 2.5))
-    for floor_index in range(floor_count):
-        var y: float = -size.y * 0.5 + 1.7 + float(floor_index) * 2.5
-        for column in range(3):
-            var x: float = -3.0 + float(column) * 3.0
-            _facade_panel(building, "WindowFront_%d_%d" % [floor_index, column], Vector3(x, y, -size.z * 0.5 - 0.025), Vector3(1.25, 1.35, 0.07), glass)
-            _facade_panel(building, "WindowBack_%d_%d" % [floor_index, column], Vector3(x, y, size.z * 0.5 + 0.025), Vector3(1.25, 1.35, 0.07), glass)
-            _facade_panel(building, "WindowSide_%d_%d" % [floor_index, column], Vector3(-size.x * 0.5 - 0.025, y, x), Vector3(0.07, 1.35, 1.25), glass)
-    var awning := _material(Color(0.29, 0.43, 0.48))
-    var sill := _material(Color(0.84, 0.81, 0.73))
-    for floor_index in range(floor_count):
-        var y: float = -size.y * 0.5 + 0.94 + float(floor_index) * 2.5
-        if y + 0.2 < size.y * 0.5:
-            for column in range(3):
-                var x: float = -3.0 + float(column) * 3.0
-                _facade_panel(building, "WindowSill_%d_%d" % [floor_index, column],
-                    Vector3(x, y, -size.z * 0.5 - 0.11), Vector3(1.55, 0.12, 0.28), sill)
-    _facade_panel(building, "EntranceAwning",
-        Vector3(0, -size.y * 0.5 + 2.45, -size.z * 0.5 - 0.55),
-        Vector3(2.6, 0.16, 1.2), awning)
-    _facade_panel(building, "Entrance", Vector3(0, -size.y * 0.5 + 1.1, -size.z * 0.5 - 0.05), Vector3(1.7, 2.2, 0.10), roof)
-    _facade_panel(building, "DoorHandle", Vector3(0.6, -size.y * 0.5 + 1.1, -size.z * 0.5 - 0.12), Vector3(0.08, 0.15, 0.05), frame)
+func _apply_building_facade(building: Node3D, shape: Vector3, style: String, variant: int) -> void:
+    var shell := building.get_node("MeshInstance3D") as MeshInstance3D
+    shell.material_override = _material(World002Facades.wall_color(style, variant))
+    var front: Vector3 = World002Facades.nearest_frontage(building.position, CityRoadLayout.coordinates())
+    World002Facades.build(building, shape, style, front, variant)
 
 func _facade_panel(parent: Node3D, panel_name: String, location: Vector3, dimensions: Vector3, material: StandardMaterial3D) -> void:
     var panel := MeshInstance3D.new()

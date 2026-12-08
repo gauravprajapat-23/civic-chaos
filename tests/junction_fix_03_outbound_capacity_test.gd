@@ -63,10 +63,10 @@ func _run() -> void:
         _fail("outbound queue is not observable in diagnostics")
         return
 
-    # Neither a red phase nor another car already inside the node may be
-    # bypassed just because a different exit lane is empty.
-    if not bool(Priority.disposition(second, graph, cars, 160).get("yield", false)):
-        _fail("red right-of-way incorrectly granted")
+    # A local priority junction must not inherit the old red phase, and it
+    # must still hold both entrants if a car physically occupies the node.
+    if bool(Priority.disposition(second, graph, cars, 160).get("yield", true)):
+        _fail("a local side street inherited the old fixed red phase")
         return
     stalled.lane_distance_m = 3.0
     if not Priority.occupies(stalled, graph, node):
@@ -81,7 +81,7 @@ func _run() -> void:
         _fail("cleared outbound lane never released")
         return
     var winner: Dictionary = Priority.disposition(first, graph, cars, 1)
-    if bool(winner.get("yield", true)) or str(winner.get("reason", "")) != "granted":
+    if bool(winner.get("yield", true)) or str(winner.get("reason", "")) != "local_priority_granted":
         _fail("nearest approach did not regain green priority")
         return
     var again: Dictionary = Priority.disposition(first, graph, cars, 1)
@@ -105,3 +105,4 @@ func _car(lane: CivicLaneData, outgoing_id: int, from_end: float) -> CivicVehicl
 func _fail(message: String) -> void:
     push_error(message)
     quit(1)
+

@@ -30,6 +30,9 @@ const DispatchBoard = preload("res://scripts/ui/free_roam_dispatch_board.gd")
 const MasterHudLayout = preload("res://scripts/core/master_hud_layout.gd")
 const CallServiceResponse = preload("res://scripts/civic/call_service_response.gd")
 const LivingExploration = preload("res://scripts/world/living_city_exploration.gd")
+const CommunityGarden = preload("res://scripts/world/world_006_community_garden.gd")
+const RiverfrontDriving = preload("res://scripts/civic/riverfront_driving.gd")
+const RiverfrontHabits = preload("res://scripts/civic/riverfront_habits.gd")
 const VolunteerProgression = preload("res://scripts/civic/volunteer_progression.gd")
 const SaveRepo = preload("res://scripts/core/save_repository.gd")
 const CheckpointTransaction = preload("res://scripts/core/checkpoint_transaction.gd")
@@ -50,6 +53,8 @@ var incident_card: CivicIncidentDetailCard
 var mission_guide: CivicMissionGuide
 var city_map: CivicCityMap
 var exploration_world: CivicLivingCityExploration
+var riverfront_habits: CivicRiverfrontHabits
+var riverfront_driving: CivicRiverfrontDriving
 var dispatch_board: CivicFreeRoamDispatchBoard
 var _dispatch_open: bool = false
 var _active_call_service: CivicCallServiceResponse
@@ -104,6 +109,7 @@ func _bind_key(action: StringName, keycode: Key) -> void:
         InputMap.action_add_event(action, event)
 
 func _ready() -> void:
+    CommunityGarden.build(get_node_or_null("Neighborhood") as Node3D)
     player.interaction_message.connect(_on_interaction_message)
     player.riding_changed.connect(_on_player_riding_changed)
     lifecycle.lifecycle_message.connect(_on_interaction_message)
@@ -166,6 +172,7 @@ func _ready() -> void:
         gameplay_session.feedback_changed.connect(_on_interaction_message)
         gameplay_session.incident_card_requested.connect(_on_incident_card_requested)
         gameplay_session.tutorial_completed.connect(_on_footpath_tutorial_completed)
+        _setup_riverfront_habits()
     incident_card = IncidentCard.new() as CivicIncidentDetailCard
     incident_card.name = "CivicIncidentCard"
     add_child(incident_card)
@@ -173,6 +180,7 @@ func _ready() -> void:
     incident_card.dismissed.connect(_on_incident_card_dismissed)
     _create_traffic_marshal_station()
     _spawn_rideable_bikes()
+    _setup_riverfront_driving()
     _marshal_panel = MarshalPanel.new() as CivicTrafficMarshalPanel
     _marshal_panel.name = "TrafficMarshalPanel"
     add_child(_marshal_panel)
@@ -216,6 +224,17 @@ func _ready() -> void:
     _refresh_mission_guide()
     print("CIVIC_CHAOS_MAIN_READY")
 
+func _setup_riverfront_habits() -> void:
+    var park := get_node_or_null("Neighborhood/SouthRiverfront/RiverParkActionAnchor") as Node3D
+    var mall := get_node_or_null("Neighborhood/SouthRiverfront/MallLobbyActionAnchor") as Node3D
+    if park == null and mall == null:
+        return
+    riverfront_habits = RiverfrontHabits.new() as CivicRiverfrontHabits
+    riverfront_habits.name = "RiverfrontHabits"
+    add_child(riverfront_habits)
+    if riverfront_habits.configure(player, gameplay_session, park, mall):
+        riverfront_habits.feedback_changed.connect(_on_interaction_message)
+
 ## Roadside player action, independent of campaign mission progression.
 ## Does not change signals, pedestrian ownership or physical road agents.
 ## VEHICLE-RIDE-01: street-side motorcycles, outside 8m traffic
@@ -241,6 +260,24 @@ func _sync_hud_constraints() -> void:
 func _on_player_riding_changed(active: bool) -> void:
     if is_instance_valid(touch_layer) and touch_layer is CivicTouchControls:
         (touch_layer as CivicTouchControls).set_riding(active)
+
+func _setup_riverfront_driving() -> void:
+    var spawn := get_node_or_null("Neighborhood/SouthRiverfront/PracticeBikeAnchor") as Node3D
+    if spawn == null or gameplay_session == null:
+        return
+    var bike := RideableBike.new() as CivicRideableBike
+    bike.name = "RiverfrontPracticeBike"
+    bike.position = spawn.global_position
+    bike.rotation.y = PI * 0.5
+    bike.add_to_group("civic_rideable_bikes")
+    add_child(bike)
+    riverfront_driving = RiverfrontDriving.new() as CivicRiverfrontDriving
+    riverfront_driving.name = "RiverfrontDriving"
+    add_child(riverfront_driving)
+    var fleet := get_node_or_null("FourWayJunction")
+    var spawner := fleet.get("traffic_spawner") as CivicTrafficSpawner if fleet != null else null
+    riverfront_driving.configure(player, gameplay_session, spawner)
+    riverfront_driving.feedback_changed.connect(_on_interaction_message)
 
 func _spawn_rideable_bikes() -> void:
     for index in range(2):
@@ -1558,5 +1595,17 @@ func _process(delta: float) -> void:
         else:
             state["incidents"] = 0
             state["feedback"] = "FREE ROAM UNLOCKED  |  F2 District Results"
+    if is_instance_valid(riverfront_habits):
+        var habit_feedback: String = riverfront_habits.local_feedback()
+        if not habit_feedback.is_empty():
+            state["feedback"] = habit_feedback
+            state["scores"] = gameplay_session.metrics.scores.duplicate(true)
+            state["reputation"] = gameplay_session.metrics.reputation()
+    if is_instance_valid(riverfront_driving):
+        var driving_feedback: String = riverfront_driving.local_feedback()
+        if not driving_feedback.is_empty():
+            state["feedback"] = driving_feedback
+            state["scores"] = gameplay_session.metrics.scores.duplicate(true)
+            state["reputation"] = gameplay_session.metrics.reputation()
     state["traffic"] = metrics
     civic_hud.render_state(state)

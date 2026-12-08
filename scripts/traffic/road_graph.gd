@@ -1,5 +1,7 @@
 class_name CivicRoadGraph
 extends RefCounted
+
+var geometry_revision: int = 0
 ## Validated directed lane graph. Routing is implemented in CC-007.
 
 const CONNECTION_TOLERANCE_M: float = 2.0

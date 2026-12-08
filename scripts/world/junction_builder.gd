@@ -7,6 +7,8 @@ const Graph = preload("res://scripts/traffic/road_graph.gd")
 const CityRoadLayout = preload("res://scripts/world/city_road_layout.gd")
 const CityNetwork = preload("res://scripts/world/city_network_definition.gd")
 const Organic = preload("res://scripts/world/organic_road_geometry.gd")
+const EastCurves = preload("res://scripts/world/world_002_road_curves.gd")
+const NeighborhoodLink = preload("res://scripts/world/world_002_neighborhood_connector.gd")
 
 static func make_test_graph() -> CivicRoadGraph:
     var graph := Graph.new()
@@ -49,18 +51,19 @@ static func make_road_visuals(parent: Node3D) -> void:
 ## center 0, secondary +/-46 and perimeter +/-120.
 ## Each adjacent pair of intersections has directed lanes in both directions.
 ## Road segments are routed through intersections; no U-turns are permitted.
-static func make_city_graph() -> CivicRoadGraph:
+static func make_city_graph(staggered_nw: bool = true, south: bool = true) -> CivicRoadGraph:
     var graph := Graph.new()
+    graph.geometry_revision = int(staggered_nw)
     var arrivals: Dictionary = {}
     var departures: Dictionary = {}
     # Use the canonical WORLD-001A fixture, preserving old edge traversal
     # and lane IDs exactly. Later WORLD-001B can introduce non-grid segments
     # by updating the network, not creating a competing traffic graph.
-    for node in CityNetwork.nodes():
+    for node in CityNetwork.nodes(staggered_nw, south):
         var key: String = str(node["id"])
         arrivals[key] = []
         departures[key] = []
-    for road in CityNetwork.roads():
+    for road in CityNetwork.roads(staggered_nw, south):
         var here: Vector3 = road["start"]
         var there: Vector3 = road["end"]
         for direction in range(2):
@@ -70,11 +73,25 @@ static func make_city_graph() -> CivicRoadGraph:
             var destination: Vector3 = there if direction == 0 else here
             if bool(road.get("organic_pilot", false)):
                 lane.centerline = Organic.driving_lane(origin, destination)
+            elif bool(road.get("world_002_curve", false)):
+                lane.centerline = EastCurves.driving_lane(origin, destination)
+            elif bool(road.get("world_002_connector", false)):
+                lane.centerline = NeighborhoodLink.driving_lane(origin, destination)
             elif bool(road["challenge"]):
                 lane.centerline = _city_chicane_centerline(origin, destination)
             else:
                 lane.centerline = _city_left_side_centerline(origin, destination)
+            if bool(road.get("nw_staggered", false)):
+                var legacy_origin: Vector3 = road["legacy_start"] if direction == 0 else road["legacy_end"]
+                var legacy_destination: Vector3 = road["legacy_end"] if direction == 0 else road["legacy_start"]
+                var legacy_centerline: PackedVector3Array = _city_chicane_centerline(
+                    legacy_origin, legacy_destination) if bool(road["challenge"]) else (
+                    _city_left_side_centerline(legacy_origin, legacy_destination))
+                lane.previous_length_m = _polyline_length(legacy_centerline)
             lane.speed_limit_mps = float(road["speed_limit_mps"])
+            if bool(road.get("world_002_connector", false)):
+                # Two 2.5m lanes fit inside the 6m physical branch.
+                lane.width_m = 2.5
             graph.add_lane(lane)
             var source_key: String = str(road["from_node"]) if direction == 0 else str(road["to_node"])
             var destination_key: String = str(road["to_node"]) if direction == 0 else str(road["from_node"])
@@ -91,6 +108,12 @@ static func make_city_graph() -> CivicRoadGraph:
                     options.append(outgoing_id)
             incoming.next_lane_ids = options
     return graph
+
+static func _polyline_length(points: PackedVector3Array) -> float:
+    var distance: float = 0.0
+    for index in range(1, points.size()):
+        distance += points[index - 1].distance_to(points[index])
+    return distance
 
 ## Indian left-side traffic: keep two-way vehicles on distinct mid-road paths.
 ## Enter/exit the central junction node so legal route connections remain exact.
