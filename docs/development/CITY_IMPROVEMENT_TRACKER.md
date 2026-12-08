@@ -1,0 +1,91 @@
+# Civic Chaos — City improvement tracker
+
+**Branch:** `review/city-street-life` · **Engine:** Godot 4.7.2 / GDScript · **Targets:** Windows PC and Android
+
+**First milestone:** CITY-01, Market Chowk. Make one complete, walkable neighborhood with a recognizable identity, believable residents, working vehicle and pedestrian routes, several interactions, visible civic consequences and reliable Free Roam progression. The existing third-person city, road graph, pedestrian simulation, campaign, map, civic ledger and checkpoints are the starting point.
+
+**Status key:** Planned · In progress · In review (implementation ready for acceptance) · Blocked · Done (evidence recorded). Update each row when its state changes. Record the commit, test command or device, and result in the evidence log before closing work. Assignments are workstream roles that can be picked up in a later agent session.
+
+## CITY-01 assignments and completion checks
+
+| ID | Owner | Status | Depends on | Deliverable and acceptance |
+| --- | --- | --- | --- | --- |
+| CITY-01-QA-01 | Gate and release QA subagent | Blocked | Windows gate evidence | Recover the documented acceptance route, verify a clean exact commit and attach the verifier and independent checker output. Record current PC and Android frame, traffic and save baselines. |
+| CITY-01-ART-01 | Market art subagent | Done | None | Build the produce stall and loaded crate with original shaped geometry, coherent materials, ground pivots and reproducible Blender source. Review silhouettes from gameplay distance and import both in Godot. |
+| CITY-01-ART-02 | Streetscape art subagent | Done | None | Build the dual-stream litter station and bus stop shelter with clear functions, crafted construction details, ground pivots and reproducible Blender source. Inspect and import both in Godot. |
+| CITY-01-ENV-01 | Environment and navigation subagent | Planned | ART-01, ART-02 | Place and light assets, upgrade storefronts, pavements, crossings and wayfinding. Walk a continuous route between the market entrance, stall, curb and cleanup area with clear sightlines and accessible curb transitions. Verify against the rendered street, collision and spawn layouts. |
+| CITY-01-ART-03 | Environment art subagent | Planned | ENV-01 layout | Build the next market kit based on layout gaps: modular shuttered shopfront, storefront sign, collapsible barricade or signboard, street bench and a curb/ramp module. Validate dimensions, repeat placement and reuse. |
+| CITY-01-NPC-01 | Population and traffic subagent | Blocked | QA-01, ENV-01 | Reuse authoritative crossings and reservations. Add safe movement to shop, wait, cross, yield and return. Exercise market queues and deliveries across seeded runs. Check that red signals, unsafe gaps and blocked crossings still override routine decisions. |
+| CITY-01-ACT-01 | Activities subagent | Blocked | QA-01, NPC-01 | Give the stall, cleanup point and market pickup/queue point working prompts. Set up open/close and modest market activity changes by time. Verify every prompt remains reachable with keyboard and Android touch. |
+| CITY-01-CIVIC-01 | Civic gameplay and persistence subagent | Blocked | QA-01, ACT-01 | Reuse parking, litter and pedestrian-access systems. Introduce a blocked footpath or delivery pickup vignette with distinct volunteer responses. Show actual route/access recovery and one receipt for a resolved outcome. |
+| CITY-01-SAVE-01 | Civic gameplay and persistence subagent | Blocked | CIVIC-01 | Verify campaign-to-Free-Roam transition, event repetition, pre-change saves, mid-event F5/F9, relaunch and reload after completion. Check deterministic restores and one-time scoring. |
+| CITY-01-QA-02 | Device QA subagent | Blocked | QA-01, ENV-01, NPC-01, ACT-01, CIVIC-01, SAVE-01 | Complete a campaign-to-Free-Roam playthrough on both targets. Walk the loop, observe distinct resident and queue behavior, clear an incident, save/reload, and profile normal and peak market activity. |
+| CITY-01-INT-01 | Lead integrator | Done | ART-01, ART-02, QA findings | Keep this tracker current, inspect the first prop pack, confirm standalone load in Godot, commit it on the requested branch and record results. Review and integrate live changes in later batches. |
+
+### Handoffs and integration boundaries
+
+- Art owns `assets/city/market_chowk/` and the associated `tools/art/` Blender builders. Use metres, ground-level pivots, Godot -Z front, embedded materials, readable functions, and a consistent fictional Indian-market palette. Inspect bevels, profiles and materials from player height. Favor a few render surfaces, low triangle counts and no unnecessary texture dependencies for Android.
+- Environment owns placement and collision review. Check `scripts/world/neighborhood_details.gd` and `scripts/world/street_furniture.gd` before choosing positions. Market entrance, crossing conflict areas, parking lanes, spawn routes and mission anchors must remain usable. An off-path plaza/recess is the candidate for the wider dual-stream unit. Use the existing city road layout as the authority. Integrate the shelter only at a verified suitable stop; the existing Old Bus Stop can serve as a later test placement.
+- Population owns pedestrian/vehicle schedules and movement simulations. Activities owns interaction prompts and shop states. Civic gameplay owns incident choices and outcomes. Persistence work uses the existing checkpoint and score receipt paths. Share placement and route identifiers before modifying linked scripts.
+- Keep live utility AI, responsive touch/HUD changes and crowd/traffic optimization behind AUD-001. Use [the post-gate sequence](POST_AUD001_IMPLEMENTATION_PLAN.md) and issues [#50](https://github.com/gauravprajapat-23/civic-chaos/issues/50), [#51](https://github.com/gauravprajapat-23/civic-chaos/issues/51) and [#52](https://github.com/gauravprajapat-23/civic-chaos/issues/52). Use `[skip ci]` commits and local verification only.
+
+## First prop pack
+
+Each model is a standalone PackedScene after Godot imports its GLB. All four are ground-pivoted, face Godot -Z and use embedded materials. Placements and collisions are tracked under ENV-01.
+
+| Asset | Dimensions, W × H × D (m) | Triangles | Render surfaces |
+| --- | --- | ---: | ---: |
+| [Produce stall](../../assets/city/market_chowk/market/produce_stall.glb) | 2.44 × 2.38 × 1.51 | 5,462 | 1 |
+| [Loaded mango crate](../../assets/city/market_chowk/market/mango_crate.glb) | 0.68 × 0.23 × 0.48 | 1,314 | 1 |
+| [Dual-stream litter station](../../assets/city/market_chowk/street/dual_stream_litter_station.glb) | 1.28 × 0.94 × 0.56 | 2,432 | 5 |
+| [Market Chowk bus shelter](../../assets/city/market_chowk/street/market_chowk_bus_shelter.glb) | 3.91 × 2.68 × 1.85 | 4,214 | 6 |
+
+Rebuild from the repository root using Blender 4.3 or later.
+
+```sh
+blender -b -t 2 --python-exit-code 1 --python tools/art/build_market_props.py
+blender -b -t 2 --python-exit-code 1 --python tools/art/build_street_props.py
+```
+
+## Full city roadmap
+
+| Phase / ID | Owner | Status | Scope and exit evidence |
+| --- | --- | --- | --- |
+| 0 / CITY-P0 | Gate and release QA | Blocked | Resolve AUD-001 / GAME-024. Verify movement, vehicles, collisions, save recovery and exact-commit evidence. Capture representative desktop and Android baseline profiles. |
+| 1 / CITY-P1 | Environment and art | In progress | Upgrade buildings, sidewalks, storefronts and landmarks at Market Chowk. Deliver reusable props and verify road-to-sidewalk connectivity and collision alignment. Evaluate visual LODs from profiler data. |
+| 2 / CITY-P2 | Population and traffic | Blocked | Give residents predictable home/work/shop/break destinations, group movement, safe yielding and crossing. Vary traffic during peak hours. Preserve traffic/pedestrian authority and deterministic replay. |
+| 3 / CITY-P3 | Activities and city services | Blocked | Stage market opening/closing, vendors, queues and deliveries, plus buses, traffic marshals and sanitation. Add morning, evening, night and rain with safe visibility. Check schedules, service arrivals and neighborhood responses under normal and peak demand. |
+| 4 / CITY-P4 | Civic gameplay and persistence | Blocked | Add branching incidents for blocked stops, signal violations, littering, queue jumping, honking, encroachment, emergency access, water wastage and public property damage. Verify visible physical recovery, distinct consequences and idempotent rewards. |
+| 5 / CITY-P5 | Open-world environment and navigation | Blocked | Expand only after CITY-01 acceptance and evidence for collisions, traffic and streaming. Connect new districts by continuous roads and walkable routes with landmarks and transit. Verify district boundaries and checkpoint recovery. |
+| 6 / CITY-P6 | Release QA and integration | Blocked | Polish accessibility, animation, sound, Android controls and performance. Verify Windows and Android exports, planned playthroughs, saves, device profiles and release packages. |
+
+### Districts
+
+| Zone | Status | Scope and evidence |
+| --- | --- | --- |
+| A — Market Chowk | In progress | CITY-01. Shopfront variety, vendors, deliveries, queues, parking and sanitation. |
+| B — Residential Colony | Planned | Walkable housing and small parks, garbage collection, noise and blocked paths. Verify continuous sidewalks from the market. |
+| C — School and Hospital Road | Planned | Safe school drop-offs and crossings, accessible paths, emergency access and responsible parking. Verify vehicle priority without displacing pedestrians into traffic. |
+| D — Bus Stand and Transport Hub | Planned | Timetabled buses, passenger queues, auto-rickshaw stands and lane discipline. Verify an end-to-end boarding and stop-recovery cycle. |
+| E — Park and Riverfront | Planned | Walkable park and riverfront, litter handling, trees, public amenity care and recreation. Verify accessible links and observable civic outcomes. |
+
+The visual direction is a stylized fictional Indian-inspired city. Use market awnings, varied local storefronts, housing, street vendors, junctions, gardens and public facilities as the shared visual language. Build original models with a consistent scale and palette.
+
+### Civic incident acceptance example
+
+For **The Blocked Bus Stop** (CITY-P4 / Zone D), show a delivery van preventing a safe stop while the queue grows. Let the neighborhood volunteer inspect the signs and choose a polite conversation or municipal assistance. In each path, visibly move the van and resume service when the stopping area is clear. Compare outcomes using the existing Safety, Efficiency, Trust and Cooperation measures. Validate overlapping traffic and pedestrian safety, repeat play, save/load and no duplicate rewards.
+
+### Performance and release evidence
+
+- Target 60 FPS on a representative Windows PC and at least 30 FPS on a representative Android phone. Record device, resolution, graphics settings, build type, seed, crowd/vehicle counts, median and p95 frame time, draw calls and CPU/physics/GPU hotspots during ordinary and peak activity.
+- Evaluate pooling, MultiMesh for visual-only crowds, cheaper distant visuals and AI, district streaming and bounded physics queries against the measured bottleneck. Keep safety decisions authoritative and compare identical runs before and after changes.
+- Verify the original campaign and its checkpoints, F5/F9, Free Roam restoration, dynamic city events, civic score history, and Android touch and layout before release.
+
+## Evidence log
+
+| Item | Result |
+| --- | --- |
+| CITY-01-QA-01 · Base `c5596d8bc18af5d933b199b403e9b6c8e2bd299d` | `python tools/check_game024_gate.py` exited 1 with `ready: false`. The stored reports fail verification, including branch/revision matching and full regression. The historical negative-path test passed. The documented remote gate branch is absent, and historical draft PR [#49](https://github.com/gauravprajapat-23/civic-chaos/pull/49) is closed and unmerged. |
+| CITY-01-QA-01 · Required acceptance | Resolve the current Windows verification ref, then run `tools/verify_game024.ps1` on Windows with Godot 4.7.2 and its matching `-ExpectedBranch`. The checker must return `ready: true` and exit 0 on the exact clean revision. Require 104+ Godot fixtures, four matching state replays, 24+ focused checks, 30+ Python QA tests, import, source preflight and the intentional failure case. Record the Windows and Android playthroughs separately. |
+| CITY-01-QA-01 · Linux baseline at the base SHA | Godot 4.7.2 import, source preflight, 34 Python checks and both traffic fixtures flagged by the historical report passed. Street Life passed 142 checks and City Block Infill passed 179. Older road alignment and boundary fixtures failed on changed geometry assumptions. A broader local smoke run also exposed failures covering stop lines, lane separation and building LOD. Reconcile the old fixtures with current physical routes and investigate the other failures before a Windows gate attempt. |
+| CITY-01-ART-01 / ART-02 / INT-01 · Asset verification | Blender 4.3.2 exported all four models. Godot 4.7.2 Linux headless editor import passed, and all four PackedScenes instantiated, with the displayed ground pivots, bounds and topology verified. Placement, collision tuning and playthroughs remain pending. |

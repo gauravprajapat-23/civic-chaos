@@ -2,6 +2,8 @@
 
 # Civic Chaos — Development Roadmap
 
+Track Market Chowk and the open-world expansion in the [City Improvement Tracker](docs/development/CITY_IMPROVEMENT_TRACKER.md).
+
 Godot 4.x · GDScript · PC + Android · Offline first
 
 ## Goal
