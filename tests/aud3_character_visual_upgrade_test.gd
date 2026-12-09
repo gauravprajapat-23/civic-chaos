@@ -49,6 +49,19 @@ func _run() -> void:
         _fail("shirt or footwear not present")
         return
 
+    var shoe := visual.get_node("LeftLeg/Shoe") as MeshInstance3D
+    var hair := visual.get_node("Head/HairCap") as MeshInstance3D
+    var feet := (shoe.global_transform * shoe.get_aabb()).position.y
+    var crown := (hair.global_transform * hair.get_aabb()).end.y
+    var capsule := body.shape as CapsuleShape3D
+    if absf(feet) > 0.01 or absf(crown - 1.75) > 0.01 or absf(crown - capsule.height) > 0.01:
+        _fail("standing character and collision capsule must share a grounded 1.75 m silhouette")
+        return
+    var camera_pivot := player.get_node("CameraPivot") as Node3D
+    if absf(camera_pivot.position.y - (visual.get_node("Head/EyeL") as Node3D).global_position.y) > 0.05:
+        _fail("walking camera pivot must track standing eye height")
+        return
+
     var owner := Owner.new() as CivicParkingOwner
     root.add_child(owner)
     await process_frame

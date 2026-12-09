@@ -88,7 +88,7 @@ func _run() -> void:
     if before.distance_to(car.global_position) <= 0.05:
         _fail("car could not drive after visual LOD adjustments")
         return
-    if layer != 4 or size != Vector3(1.6, 1.2, 3.0) or details.visual_identity() != identity:
+    if layer != 4 or size != Vector3(2.08, 1.64, 3.43) or details.visual_identity() != identity:
         _fail("LOD mutated authoritative physics or lane-derived identity")
         return
     var spawner := Spawner.new() as CivicTrafficSpawner

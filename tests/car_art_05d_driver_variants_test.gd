@@ -75,7 +75,7 @@ func _run() -> void:
             _fail("hair variant escaped conservative cabin silhouette")
             return
         var collision := first.get_node("CollisionBody/CollisionShape3D") as CollisionShape3D
-        if not (collision.shape is BoxShape3D) or (collision.shape as BoxShape3D).size != Vector3(1.6, 1.2, 3.0):
+        if not (collision.shape is BoxShape3D) or (collision.shape as BoxShape3D).size != Vector3(2.08, 1.64, 3.43):
             _fail("driver variant changed physical collision volume")
             return
         if (first.get_node("CollisionBody") as StaticBody3D).collision_layer != 4:

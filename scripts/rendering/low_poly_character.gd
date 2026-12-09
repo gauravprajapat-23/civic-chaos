@@ -4,6 +4,10 @@ extends RefCounted
 ## layers, locomotion, interaction policy, or physics shape size.
 ## The four named limb pivot nodes match legacy player/NPC walk animation.
 
+## Convert the original 2.04-unit rig into a 1.75 m adult, about the foot pivot.
+const RESIDENT_SCALE := 0.87
+const SHOE_SOLE_Y := 0.025
+
 static func _mat(color: Color) -> StandardMaterial3D:
     var material := StandardMaterial3D.new()
     material.albedo_color = color
@@ -46,6 +50,7 @@ static func outfit_colors(clothing: Color, skin: Color, pants: Color, accent: Co
 ## existing Visual pivot (y=.9). For walkers/owner/marshal pass 0.
 static func build(parent: Node3D, clothing: Color, skin: Color, pants: Color,
         accent: Color, y_origin: float = 0.0) -> Dictionary:
+    var first_art_child := parent.get_child_count()
     var colors := outfit_colors(clothing, skin, pants, accent)
     var shirt := _mat(colors[0])
     var skin_mat := _mat(colors[1])
@@ -101,4 +106,9 @@ static func build(parent: Node3D, clothing: Color, skin: Color, pants: Color,
         _box(leg, "Shoe", Vector3(0, -0.64, -0.085), Vector3(0.24, 0.15, 0.37), shoe)
         limbs[prefix + "Arm"] = arm
         limbs[prefix + "Leg"] = leg
+    var ground := Vector3.UP * y_origin
+    for index in range(first_art_child, parent.get_child_count()):
+        var part := parent.get_child(index) as Node3D
+        part.position = ground + (part.position - ground - Vector3.UP * SHOE_SOLE_Y) * RESIDENT_SCALE
+        part.scale *= RESIDENT_SCALE
     return limbs

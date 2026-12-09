@@ -332,7 +332,7 @@ func _rider_place_clear(at: Vector3) -> bool:
     var query := PhysicsShapeQueryParameters3D.new()
     query.shape = body.shape
     query.transform = Transform3D(body.global_transform.basis,
-        at + Vector3.UP * 0.9)
+        at + global_basis * body.position)
     query.collision_mask = 1 | 4 | 8
     query.exclude = [get_rid()]
     query.margin = 0.02
@@ -655,7 +655,7 @@ func _limit_horizontal_actor_motion(delta: float) -> void:
         var fractions: PackedFloat32Array = space.cast_motion(query)
         if fractions.size() >= 1:
             safe_fraction = minf(safe_fraction, clampf(fractions[0], 0.0, 1.0))
-    # The real vehicle box is only 1.2 m tall: ordinary capsule sweeps
+    # At the apex of a jump, ordinary capsule sweeps
     # no longer detect the car at a jump's apex. Add a *horizontal-only*
     # extended player footprint that reaches the vehicle below the jumper.
     # It never affects floor detection, gravity, signals or NPC clearance.

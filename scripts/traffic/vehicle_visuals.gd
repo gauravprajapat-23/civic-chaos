@@ -1,5 +1,6 @@
 class_name CivicVehicleVisuals
 extends Node3D
+const STREET_CAR_SCALE := 1.10
 const Exterior08 = preload("res://scripts/traffic/vehicle_exterior_identity.gd")
 const Shell = preload("res://scripts/traffic/civic_street_car_shell.gd")
 ## ART-CAR-01: light-weight, low-poly sedan presentation layered on the
@@ -112,6 +113,14 @@ func _ready() -> void:
     Exterior08.build(self, _paint, _metal, _trim, _tail)
     _build_driver_and_interior()
     _batch_wheel_spokes()
+    # The body, cabin and tires are scene siblings. All other render pieces,
+    # including late-bound service trim, inherit the detail root's scale.
+    for node_name in ["Visual", "Cabin", "Wheel_L_Front", "Wheel_R_Front", "Wheel_L_Rear", "Wheel_R_Rear"]:
+        var part := get_parent().get_node_or_null(node_name) as Node3D
+        if part != null:
+            part.position *= STREET_CAR_SCALE
+            part.scale *= STREET_CAR_SCALE
+    scale = Vector3.ONE * STREET_CAR_SCALE
     set_detail_level(DETAIL_NEAR)
 
 static func _material(color: Color, rough: float, metallic: float = 0.0) -> StandardMaterial3D:
@@ -318,7 +327,7 @@ func _batch_wheel_spokes() -> void:
 func update_motion_visuals(actual_travel_m: float, yaw_delta_rad: float) -> void:
     if not is_finite(actual_travel_m) or not is_finite(yaw_delta_rad):
         return
-    _wheel_rotation = wrapf(_wheel_rotation + maxf(0.0, actual_travel_m) / 0.34, -PI, PI)
+    _wheel_rotation = wrapf(_wheel_rotation + maxf(0.0, actual_travel_m) / (0.34 * STREET_CAR_SCALE), -PI, PI)
     _steer_visual = clampf(yaw_delta_rad * 3.0, -0.38, 0.38)
     var owner: Node = get_parent()
     if owner == null:

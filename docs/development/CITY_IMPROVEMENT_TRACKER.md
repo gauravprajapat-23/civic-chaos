@@ -105,3 +105,9 @@ Outstanding Linux fixtures from this batch: `car_art_05f_motion_mirrors`, `game0
 ### Ambient pedestrian appearance
 
 The eight ambient zones use the same face, hair, clothing, shoes and shoulder/hip pivots as the district pedestrians. The six MultiMesh batches per visible zone support independent outfit colors. Linux Godot 4.7.2 passed the street-life fixture (166 checks), character visuals and pedestrian navigation. The pose regression compares the batched vertices to the original resident at rest and both stride extremes. Windows and Android visual review remains pending.
+
+### Player and traffic scale
+
+Grounded player height measures 1.753 m in Godot, with a 1.75 m walking capsule and a camera pivot at eye level. District pedestrians and ambient walkers use the same resized rig. The standard traffic car, including taxi and parcel variants, uses a 10% larger visual assembly. Its base model measures 3.422 m long and 2.078 m across the mirrors. The 3.43 × 2.08 m collision footprint follows the resized body. The separately dimensioned auto-rickshaw and delivery van retain their measured sizes.
+
+Godot 4.7.2 Linux headless passed 95 of 96 focused fixtures, including player clearance, mounts and dismounts, Market Chowk walking, traffic stops and checkpoint recovery. The previously recorded batched wheel-spoke animation failure persists in the headless renderer. Windows and Android visual playthroughs remain pending.

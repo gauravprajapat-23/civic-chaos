@@ -30,8 +30,22 @@ func _run() -> void:
     if body.collision_layer != 4 or not (shape.shape is BoxShape3D):
         _fail("original traffic collision contract was modified")
         return
-    if (shape.shape as BoxShape3D).size != Vector3(1.6, 1.2, 3.0):
+    if (shape.shape as BoxShape3D).size != Vector3(2.08, 1.64, 3.43):
         _fail("visual redesign changed authoritative traffic footprint")
+        return
+    var envelope := AABB()
+    for part: MeshInstance3D in car.find_children("*", "MeshInstance3D", true, false):
+        if part.mesh != null and part.is_visible_in_tree():
+            var bounds := (car.global_transform.affine_inverse() * part.global_transform) * part.get_aabb()
+            envelope = envelope.merge(bounds) if envelope.has_volume() else bounds
+    var footprint := (shape.shape as BoxShape3D).size
+    if absf(envelope.size.z - 3.42) > 0.02 or absf(envelope.size.x - footprint.x) > 0.02:
+        _fail("street car dimensions diverge from its full-size footprint")
+        return
+    var tire := car.get_node("Wheel_L_Front") as MeshInstance3D
+    var hub := car.get_node("DetailVisuals/FrontHub_L") as MeshInstance3D
+    if absf(tire.global_position.y - hub.global_position.y) > 0.01 or absf(tire.global_position.z - hub.global_position.z) > 0.01:
+        _fail("scaled wheel and hub axle centers diverge")
         return
     var details: CivicVehicleVisuals = car.get_node_or_null("DetailVisuals") as CivicVehicleVisuals
     if details == null or details.get_child_count() < 22:

@@ -55,7 +55,7 @@ func _run() -> void:
             return
     var body: StaticBody3D = car.get_node("CollisionBody") as StaticBody3D
     var shape: CollisionShape3D = car.get_node("CollisionBody/CollisionShape3D") as CollisionShape3D
-    if body.collision_layer != 4 or not (shape.shape is BoxShape3D) or (shape.shape as BoxShape3D).size != Vector3(1.6, 1.2, 3.0):
+    if body.collision_layer != 4 or not (shape.shape is BoxShape3D) or (shape.shape as BoxShape3D).size != Vector3(2.08, 1.64, 3.43):
         _fail("driver art changed authoritative car physics footprint")
         return
     var graph: CivicRoadGraph = Builder.make_test_graph()

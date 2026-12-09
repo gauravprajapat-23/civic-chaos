@@ -78,11 +78,12 @@ func _resident_meshes() -> Array[Mesh]:
         var pivot := model.get_node(component) as Node3D
         var surface := SurfaceTool.new()
         surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-        _append_geometry(surface, pivot, Transform3D.IDENTITY, colors)
+        var pivot_geometry := Transform3D(pivot.basis, Vector3.ZERO)
+        _append_geometry(surface, pivot, pivot_geometry, colors)
         if component == "Torso":
             for name_in_body in ["Hips", "Neck"]:
                 var joint := model.get_node(name_in_body) as Node3D
-                _append_geometry(surface, joint, pivot.transform.affine_inverse() * joint.transform, colors)
+                _append_geometry(surface, joint, pivot_geometry * pivot.transform.affine_inverse() * joint.transform, colors)
         surface.index()
         meshes.append(surface.commit())
         _pivots.append(pivot.position)
