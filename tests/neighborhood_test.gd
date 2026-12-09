@@ -21,7 +21,9 @@ func _run() -> void:
     if not (district.get_node_or_null("TerrainGround") is StaticBody3D):
         _fail("terrain ground collider missing")
         return
-    for boundary_name in ["BoundaryEW_-1", "BoundaryEW_1", "BoundaryNS_-1", "BoundaryNS_1"]:
+    for boundary_name in ["BoundaryNS_-1", "BoundaryNS_1",
+            "BoundaryEW_North_0", "BoundaryEW_North_1", "BoundaryEW_North_2",
+            "BoundaryEW_South_0", "BoundaryEW_South_1", "BoundaryEW_South_2"]:
         var wall: StaticBody3D = district.get_node_or_null(boundary_name) as StaticBody3D
         if wall == null:
             _fail("missing physical boundary " + boundary_name)

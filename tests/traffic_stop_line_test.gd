@@ -25,11 +25,17 @@ func _run() -> void:
     spawner.configure_intersection(signals, reservations)
     var north: CivicVehicleAgent = Vehicle.new()
     _north = north
-    north.route = PackedInt32Array([1, 4])
+    root.add_child(north)
+    if not north.configure(graph, PackedInt32Array([1, 4]), CivicVehicleProfile.new()):
+        _fail("north route configuration")
+        return
     north.lane_distance_m = 12.0
     var east: CivicVehicleAgent = Vehicle.new()
     _east = east
-    east.route = PackedInt32Array([3, 2])
+    root.add_child(east)
+    if not east.configure(graph, PackedInt32Array([3, 2]), CivicVehicleProfile.new()):
+        _fail("east route configuration")
+        return
     east.lane_distance_m = 12.0
     var empty := {"detected": false}
     if spawner.apply_stop_line_observation(north, empty).get("detected", false):
@@ -46,7 +52,7 @@ func _run() -> void:
         _fail("east green incorrectly stopped")
         return
     var pedestrian_id: int = 100001
-    var zone := "pedestrian_crossing_ns"
+    var zone := "pedestrian_crossing_ew"
     var granted: Dictionary = reservations.request(pedestrian_id, PackedStringArray([zone]), 0, 50)
     if not granted.get("granted", false) or not reservations.occupy(pedestrian_id, zone):
         _fail("pedestrian occupancy setup")

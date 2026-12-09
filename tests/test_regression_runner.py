@@ -49,6 +49,51 @@ class RegressionRunnerTests(unittest.TestCase):
         legacy = {"returncode": 0, "output": "CIVIC_CHAOS_AI_LOD_PASS\n"}
         self.assertTrue(run_regression.test_passed("ai_lod_scheduler_test.gd", legacy))
         self.assertFalse(run_regression.test_passed("vehicle_agent_test.gd", legacy))
+        build_alias = {"returncode": 0, "output": "CIVIC_CHAOS_WORLD_001D_NEIGHBORHOOD_PASS\n"}
+        self.assertTrue(run_regression.test_passed("world_001d_neighborhood_identity_test.gd", build_alias))
+        self.assertFalse(run_regression.test_passed("neighborhood_test.gd", build_alias))
+
+    def test_success_output_requires_an_exact_marker_line(self):
+        name = "world_005_south_riverfront_test.gd"
+        marker = run_regression.expected_pass_marker(name)
+        for output in (
+            f"checking for the {marker} marker\n", f"X{marker}\n", f"{marker}_OTHER\n",
+            f"{marker} checks=10 failures=1\n", f"{marker} expected later\n",
+        ):
+            with self.subTest(output=output):
+                self.assertFalse(run_regression.test_passed(name, {"returncode": 0, "output": output}))
+        valid = {"returncode": 0, "output": f"{marker} checks=2016 failures=0 signals=3\r\n"}
+        self.assertTrue(run_regression.test_passed(name, valid))
+        self.assertFalse(run_regression.test_passed(name, {**valid, "timed_out": True}))
+        self.assertTrue(run_regression.test_passed("smoke_test.gd", {
+            "returncode": 0, "output": "CIVIC_CHAOS_SMOKE_PASS: 8 scenes\n",
+        }))
+
+    def test_legacy_check_summary_requires_its_own_zero_failure_line(self):
+        summaries = {
+            "city_block_infill_test.gd": "CIVIC_CITY_BLOCK_INFILL 179 checks, 0 failures; 59 new buildings, 7 styles",
+            "city_street_life_test.gd": "CIVIC_CITY_STREET_LIFE 142 checks, 0 failures; 8 pedestrian areas and 24 added buildings",
+            "riverfront_driving_test.gd": "RIVERFRONT_DRIVING 28 checks, 0 failures",
+            "riverfront_habits_scene_test.gd": "RIVERFRONT_HABITS_SCENE 7 checks, 0 failures",
+            "riverfront_habits_test.gd": "RIVERFRONT_HABITS 30 checks, 0 failures",
+            "vehicle_motion_feel_test.gd": "CIVIC_VEHICLE_MOTION: 19 checks; 0 failures",
+        }
+        for name, output in summaries.items():
+            with self.subTest(test=name):
+                self.assertTrue(run_regression.test_passed(name, {"returncode": 0, "output": output}))
+                self.assertFalse(run_regression.test_passed(name, {"returncode": 1, "output": output}))
+                self.assertFalse(run_regression.test_passed(name, {
+                    "returncode": 0, "output": output.replace("0 failures", "1 failures"),
+                }))
+                self.assertFalse(run_regression.test_passed(name, {
+                    "returncode": 0, "output": "diagnostic quoted " + output,
+                }))
+                self.assertFalse(run_regression.test_passed("neighborhood_test.gd", {
+                    "returncode": 0, "output": output,
+                }))
+        self.assertFalse(run_regression.test_passed("city_block_infill_test.gd", {
+            "returncode": 0, "output": "CIVIC_CITY_BLOCK_INFILL 0 checks, 0 failures; 59 new buildings, 7 styles",
+        }))
 
     def test_script_errors_or_nonzero_exit_never_pass(self):
         failed = {"returncode": 1, "output": "CIVIC_CHAOS_FREE_ROAM_CARD_PASS\n"}
@@ -92,6 +137,9 @@ class RegressionRunnerTests(unittest.TestCase):
             self.assertFalse(run_regression.negative_path_passed(result))
         self.assertFalse(run_regression.negative_path_passed(
             {"returncode": 1, "timed_out": False, "output": "unrelated failure"}
+        ))
+        self.assertFalse(run_regression.negative_path_passed(
+            {"returncode": 1, "timed_out": False, "output": "unrelated output: " + marker}
         ))
         self.assertTrue(run_regression.negative_path_passed(
             {"returncode": 1, "timed_out": False, "output": marker}

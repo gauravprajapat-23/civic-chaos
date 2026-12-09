@@ -8,10 +8,11 @@ func _initialize() -> void:
 
 func _run() -> void:
     var graph: CivicRoadGraph = Builder.make_city_graph()
-    if graph.lane_count() != 80 or not graph.validate().is_empty():
+    if graph.lane_count() != 90 or not graph.validate().is_empty():
         _fail("city lane graph invalid after left-side separation: " + str(graph.validate()))
         return
-    for first_id in range(100, 180, 2):
+    for edge in CivicCityNetworkDefinition.roads():
+        var first_id := int(edge["lane_forward"])
         var inbound: CivicLaneData = graph.get_lane(first_id)
         var reverse: CivicLaneData = graph.get_lane(first_id + 1)
         if inbound == null or reverse == null:
@@ -19,25 +20,21 @@ func _run() -> void:
             return
         var in_points: PackedVector3Array = inbound.centerline
         var out_points: PackedVector3Array = reverse.centerline
-        if in_points.size() != 4 or out_points.size() != 4:
-            _fail("four-point left-side centerline missing")
+        if in_points.size() < 4 or in_points.size() != out_points.size():
+            _fail("opposing centerline geometry missing")
             return
-        if in_points[0].distance_to(out_points[3]) > 0.001 or in_points[3].distance_to(out_points[0]) > 0.001:
+        if not in_points[0].is_equal_approx(out_points[-1]) or not in_points[-1].is_equal_approx(out_points[0]):
             _fail("lane pair endpoint connectivity lost")
             return
-        var p: Vector3 = (in_points[1] + in_points[2]) * 0.5
-        var q: Vector3 = (out_points[1] + out_points[2]) * 0.5
-        if p.distance_to(q) < 2.45:
-            _fail("opposing lanes share the same mid-road space")
-            return
-        var forward: Vector3 = (in_points[3] - in_points[0]).normalized()
-        var left: Vector3 = Vector3(forward.z, 0.0, -forward.x)
-        var center: Vector3 = (in_points[0] + in_points[3]) * 0.5
-        if (p - center).dot(left) < 1.1:
-            _fail("inbound traffic is not using the left side")
-            return
-        if (q - center).dot(left) > -1.1:
-            _fail("reverse traffic not on its own left side")
+        # Junction approaches taper to shared endpoints. Measure the
+        # established mid-road clearance along the local tangent of each bend.
+        var i := floori((in_points.size() - 2) * 0.5)
+        var forward := (in_points[i + 1] - in_points[i]).normalized()
+        var left := Vector3(forward.z, 0.0, -forward.x)
+        var p := in_points[i].lerp(in_points[i + 1], 0.5)
+        var q := out_points[-i - 1].lerp(out_points[-i - 2], 0.5)
+        if (p - q).dot(left) < 2.45:
+            _fail("opposing lanes lack left-side clearance at lane %d" % first_id)
             return
         for exit_lane_id in inbound.next_lane_ids:
             var exit_lane: CivicLaneData = graph.get_lane(exit_lane_id)

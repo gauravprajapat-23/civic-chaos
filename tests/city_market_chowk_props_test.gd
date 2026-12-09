@@ -80,7 +80,7 @@ func _routes() -> Array[Dictionary]:
 func _check_props(city: Node3D, space: PhysicsDirectSpaceState3D) -> void:
     var road_list := CityNetwork.roads()
     var plaza := city.get_node_or_null("%s/PavedPlaza" % PROP_GROUP) as StaticBody3D
-    var plaza_floor := _floor_at(space, Vector3(11.0, 0, -23.0), 0.035)
+    var plaza_floor := _floor_at(space, Vector3(12.5, 0, -23.0), 0.035)
     _check(plaza != null and plaza_floor.get("collider") == plaza,
         "the new plaza gives the market aisle an actual walking surface")
     for label in MODELS:

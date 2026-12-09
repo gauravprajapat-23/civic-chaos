@@ -17,12 +17,14 @@ REPLAY_STATE_PREFIX = "CIVIC_CHAOS_REPLAY_STATE "
 # specific test, never as proof that a different test completed.
 PASS_MARKER_OVERRIDES = {
     "ai_lod_scheduler_test.gd": "CIVIC_CHAOS_AI_LOD_PASS",
+    "aud3_wrong_way_tow_gridlock_recovery_test.gd": "CIVIC_CHAOS_AUD3_TOW_GRIDLOCK_RECOVERY_PASS",
     "car_following_test.gd": "CIVIC_CHAOS_FOLLOWING_PASS",
     "civic_hud_test.gd": "CIVIC_CHAOS_HUD_PASS",
     "deadlock_detector_test.gd": "CIVIC_CHAOS_DEADLOCK_PASS",
     "incident_lifecycle_test.gd": "CIVIC_CHAOS_INCIDENT_PASS",
     "intersection_reservations_test.gd": "CIVIC_CHAOS_RESERVATIONS_PASS",
     "lane_routing_test.gd": "CIVIC_CHAOS_ROUTING_PASS",
+    "master_hud_004_safe_area_test.gd": "CIVIC_CHAOS_MASTER_HUD_004_PASS",
     "mission_framework_test.gd": "CIVIC_CHAOS_MISSIONS_PASS",
     "parking_capacity_test.gd": "CIVIC_CHAOS_PARKING_PASS",
     "pedestrian_navigation_test.gd": "CIVIC_CHAOS_PEDESTRIAN_PASS",
@@ -30,10 +32,49 @@ PASS_MARKER_OVERRIDES = {
     "player_controller_test.gd": "CIVIC_CHAOS_PLAYER_PASS",
     "signal_phases_test.gd": "CIVIC_CHAOS_SIGNAL_PASS",
     "surface_player_test.gd": "CIVIC_CHAOS_SURFACE_AND_PLAYER_PASS",
+    "traffic_fix_11b_municipal_junction_priority_test.gd": "CIVIC_CHAOS_TRAFFIC_FIX_11B_MUNICIPAL_PRIORITY_PASS",
+    "traffic_fix_11d_wrong_way_follower_release_test.gd": "CIVIC_CHAOS_TRAFFIC_FIX_11D_FOLLOWER_RELEASE_PASS",
+    "traffic_fix_13_post_completion_traffic_test.gd": "CIVIC_CHAOS_TRAFFIC_FIX_13_POST_COMPLETION_PASS",
     "traffic_spawner_test.gd": "CIVIC_CHAOS_SPAWNER_PASS",
+    "traffic_trf_001_service_spillback_test.gd": "CIVIC_CHAOS_TRF_001_SERVICE_SPILLBACK_PASS",
+    "veh_art_08_exterior_design_test.gd": "CIVIC_CHAOS_VEH_ART_08_EXTERIOR_PASS",
+    "veh_ride_08_npc_reverse_recovery_test.gd": "CIVIC_CHAOS_VEH_RIDE_08_NPC_RECOVERY_PASS",
     "vehicle_agent_test.gd": "CIVIC_CHAOS_VEHICLE_PASS",
+    "vehicle_ride_05a_mount_and_car_clearance_test.gd": "CIVIC_CHAOS_VEHICLE_RIDE_05A_MOUNT_CAR_CLEARANCE_PASS",
+    "vehicle_ride_05b_rider_grip_binding_test.gd": "CIVIC_CHAOS_VEHICLE_RIDE_05B_RIDER_RIG_PASS",
+    "vehicle_ride_06_mount_walk_remount_continuity_test.gd": "CIVIC_CHAOS_VEH_002_MOUNT_WALK_REMOUNT_PASS",
+    "vehicle_ride_07_impact_contact_stress_test.gd": "CIVIC_CHAOS_VEHICLE_RIDE_07_IMPACT_STRESS_PASS",
+    "vehicle_ride_07_sustained_grip_stability_test.gd": "CIVIC_CHAOS_VEHICLE_RIDE_07_GRIP_STABILITY_PASS",
+    "world_001c_priority_junction_test.gd": "CIVIC_CHAOS_WORLD_001C_PRIORITY_PASS",
+    "world_001c_responder_yield_test.gd": "CIVIC_CHAOS_WORLD_001C_RESPONDER_PASS",
+    "world_001d_neighborhood_identity_test.gd": "CIVIC_CHAOS_WORLD_001D_NEIGHBORHOOD_PASS",
     "wrong_way_scenario_test.gd": "CIVIC_CHAOS_WRONG_WAY_PASS",
 }
+CHECK_SUMMARY = r" [1-9][0-9]* checks, 0 failures"
+# A few fixtures emit a full check summary instead of a standalone marker.
+# Accept the complete, zero-failure line only for the named fixture.
+PASS_SUMMARIES = {
+    "city_access_walk_test.gd": ("CIVIC_CITY_ACCESS_WALK", CHECK_SUMMARY),
+    "city_block_infill_test.gd": (
+        "CIVIC_CITY_BLOCK_INFILL", CHECK_SUMMARY + r"; [1-9][0-9]* new buildings, [1-9][0-9]* styles"),
+    "city_street_life_test.gd": (
+        "CIVIC_CITY_STREET_LIFE", CHECK_SUMMARY + r"; [1-9][0-9]* pedestrian areas and [1-9][0-9]* added buildings"),
+    "riverfront_driving_test.gd": ("RIVERFRONT_DRIVING", CHECK_SUMMARY),
+    "riverfront_right_of_way_test.gd": ("RIVERFRONT_RIGHT_OF_WAY", CHECK_SUMMARY),
+    "riverfront_habits_scene_test.gd": ("RIVERFRONT_HABITS_SCENE", CHECK_SUMMARY),
+    "riverfront_habits_test.gd": ("RIVERFRONT_HABITS", CHECK_SUMMARY),
+    "smoke_test.gd": ("CIVIC_CHAOS_SMOKE_PASS", r": [1-9][0-9]* scenes"),
+    "vehicle_motion_feel_test.gd": ("CIVIC_VEHICLE_MOTION", r": [1-9][0-9]* checks; 0 failures"),
+}
+PASS_SUMMARY_PATTERNS = {
+    marker: re.compile(re.escape(marker) + details)
+    for marker, details in PASS_SUMMARIES.values()
+}
+PASS_LINE = re.compile(
+    r"(CIVIC_CHAOS_[A-Z0-9_]+_PASS)"
+    r"(?: checks=[1-9][0-9]* failures=0(?: [a-z0-9_]+=[-0-9.]+)*)?"
+)
+NEGATIVE_PATH_LINE = "ERROR: CIVIC_CHAOS_INTENTIONAL_FAILURE"
 
 
 def source_commit(root=ROOT):
@@ -50,13 +91,25 @@ def source_commit(root=ROOT):
 
 
 def expected_pass_marker(name):
+    if name in PASS_SUMMARIES:
+        return PASS_SUMMARIES[name][0]
     return PASS_MARKER_OVERRIDES.get(
         name, "CIVIC_CHAOS_" + name.removesuffix("_test.gd").upper() + "_PASS"
     )
 
 
 def extract_pass_markers(output):
-    return re.findall(r"CIVIC_CHAOS_[A-Z0-9_]+_PASS", output)
+    markers = []
+    for line in output.splitlines():
+        match = PASS_LINE.fullmatch(line)
+        if match:
+            markers.append(match[1])
+            continue
+        marker = line.partition(" ")[0].removesuffix(":")
+        pattern = PASS_SUMMARY_PATTERNS.get(marker)
+        if pattern is not None and pattern.fullmatch(line):
+            markers.append(marker)
+    return markers
 
 
 def extract_replay_evidence(output):
@@ -69,6 +122,7 @@ def extract_replay_evidence(output):
 
 def test_passed(name, result):
     return (result["returncode"] == 0 and
+            not result.get("timed_out", False) and
             expected_pass_marker(name) in extract_pass_markers(result["output"]) and
             not has_engine_error(result["output"]))
 
@@ -107,7 +161,7 @@ def negative_path_passed(result):
     return (
         result["returncode"] == 1
         and not result.get("timed_out", False)
-        and "CIVIC_CHAOS_INTENTIONAL_FAILURE" in result["output"]
+        and NEGATIVE_PATH_LINE in result["output"].splitlines()
     )
 
 
@@ -209,7 +263,6 @@ def main():
                 second = run(args.godot, command, args.timeout)
                 with log_path.open("a", encoding="utf-8") as logfile:
                     logfile.write("\n=== DETERMINISTIC REPLAY ===\n" + second["output"] + "\n")
-                second_markers = extract_pass_markers(second["output"])
                 second_evidence = extract_replay_evidence(second["output"])
                 entry["replay_passed"] = deterministic_replay_passed(name, first, second)
                 ok = ok and entry["replay_passed"]

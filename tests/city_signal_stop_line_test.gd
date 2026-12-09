@@ -26,7 +26,8 @@ func _run() -> void:
             north = lane
         if approach == "E" and east == null:
             east = lane
-        if approach == "" and outer == null:
+        if approach == "" and outer == null and OuterPriority.aspect_at(
+                OuterPriority.junction_for_lane(lane), OuterPriority.approach_for_lane(lane), 1) == "red":
             outer = lane
     if north == null or east == null or outer == null:
         _fail("expected north/east center lanes and an unsignaled outer lane")
@@ -43,7 +44,7 @@ func _run() -> void:
     east_car.active = true
     east_car.lane_distance_m = east.length_m() - 7.0
     var outer_car := CivicVehicleAgent.new()
-    outer_car.route = PackedInt32Array([outer.lane_id])
+    outer_car.route = PackedInt32Array([outer.lane_id, outer.next_lane_ids[0]])
     outer_car.lane_distance_m = outer.length_m() - 7.0
     outer_car.active = true
     spawner.current_tick = 1
@@ -54,13 +55,8 @@ func _run() -> void:
     if not spawner.apply_stop_line_observation(east_car, empty).get("detected", false):
         _fail("east red failed to stop")
         return
-    # Outer city nodes have their OWN fixed-tick right-of-way, independent
-    # of the central signal. It is no longer correct to expect no stop.
-    # Outer policy consumes the cardinal approach (N/E/S/W), not the
-    # traffic-lane orientation ("ns"/"ew"). Older fixture compared the
-    # wrong enum and incorrectly expected every outer light to be red.
-    var outer_red: bool = OuterPriority.aspect(OuterPriority.approach_for_lane(outer), 1) != "green"
-    if bool(spawner.apply_stop_line_observation(outer_car, empty).get("detected", false)) != outer_red:
+    # At the selected arterial approach its own local signal is red.
+    if not spawner.apply_stop_line_observation(outer_car, empty).get("detected", false):
         _fail("outer fixed-tick priority does not match its approach signal")
         return
     signals.advance_fixed(7.0)
