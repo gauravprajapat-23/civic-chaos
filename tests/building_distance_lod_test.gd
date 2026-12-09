@@ -38,14 +38,17 @@ func _run() -> void:
             camera.global_position = position
             controller.update_lod()
             for shell in shells:
-                if not shell.visible:
+                if not shell.is_visible_in_tree() or shell.visibility_range_end > 0.0:
                     _fail("building shell disappeared at %s, quality %d" % [str(position), quality])
                     return
                 var building: Node3D = shell.get_parent() as Node3D
-                var roof: MeshInstance3D = building.get_node_or_null("RoofTrim") as MeshInstance3D
-                var window: MeshInstance3D = building.get_node_or_null("WindowFront_0_0") as MeshInstance3D
-                if roof == null or window == null or not roof.visible or not window.visible:
-                    _fail("building facade/roof details missing at distance")
+                var detail := building.get_node_or_null("World002Facade/ArchitecturalDetail") as MeshInstance3D
+                if detail == null or detail.mesh == null or detail.mesh.get_surface_count() == 0:
+                    _fail("missing facade geometry on %s" % building.name)
+                    return
+                # Roofs and windows share one mesh with a renderer-managed distance fade.
+                if not detail.is_visible_in_tree() or detail.visibility_range_end <= 0.0:
+                    _fail("facade visibility or distance fade missing on %s" % building.name)
                     return
     stage.queue_free()
     print("CIVIC_CHAOS_BUILDING_DISTANCE_LOD_PASS")
