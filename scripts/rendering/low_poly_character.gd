@@ -37,18 +37,24 @@ static func _sphere(parent: Node3D, name: String, at: Vector3, radius: float,
     parent.add_child(visual)
     return visual
 
+## Shared material order for individual residents and batched ambient outfits.
+static func outfit_colors(clothing: Color, skin: Color, pants: Color, accent: Color) -> PackedColorArray:
+    return PackedColorArray([clothing, skin, pants, accent, Color(0.13, 0.11, 0.12),
+        Color(0.105, 0.13, 0.17), Color(0.10, 0.10, 0.12), clothing.darkened(0.25)])
+
 ## y_origin converts a ground-based design into the player scene's
 ## existing Visual pivot (y=.9). For walkers/owner/marshal pass 0.
 static func build(parent: Node3D, clothing: Color, skin: Color, pants: Color,
         accent: Color, y_origin: float = 0.0) -> Dictionary:
-    var shirt := _mat(clothing)
-    var skin_mat := _mat(skin)
-    var trouser := _mat(pants)
-    var trim := _mat(accent)
-    var hair := _mat(Color(0.13, 0.11, 0.12))
-    var shoe := _mat(Color(0.105, 0.13, 0.17))
-    var eye := _mat(Color(0.10, 0.10, 0.12))
-    var clothing_shadow := _mat(clothing.darkened(0.25))
+    var colors := outfit_colors(clothing, skin, pants, accent)
+    var shirt := _mat(colors[0])
+    var skin_mat := _mat(colors[1])
+    var trouser := _mat(colors[2])
+    var trim := _mat(colors[3])
+    var hair := _mat(colors[4])
+    var shoe := _mat(colors[5])
+    var eye := _mat(colors[6])
+    var clothing_shadow := _mat(colors[7])
 
     var torso := Node3D.new()
     torso.name = "Torso"

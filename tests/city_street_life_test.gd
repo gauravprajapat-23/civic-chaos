@@ -22,6 +22,7 @@ func _run() -> void:
     await physics_frame
     await physics_frame
     var crowd: CivicCityAmbientCrowd = city.get_node("CityAmbientCrowd")
+    _check_resident_geometry(crowd)
     var traffic_walkers: Node = city.get_node("DistrictPedestrians")
     expect(traffic_walkers.checkpoint_state()["walkers"].size() == 8,
         "eight authoritative pedestrians retain their checkpoint layout")
@@ -118,3 +119,50 @@ func _run() -> void:
     city.free()
     print("CIVIC_CITY_STREET_LIFE %d checks, %d failures; 8 pedestrian areas and 24 added buildings" % [checks,failures])
     quit(0 if failures == 0 else 1)
+
+## Compare what the ambient MultiMesh actually draws with the district resident
+## at both stride extremes, under a turn and a non-default height.
+func _check_resident_geometry(crowd: CivicCityAmbientCrowd) -> void:
+    var reference := Node3D.new()
+    Ambient.Resident.build(reference, Color(Ambient.SHIRTS[0]), Color(Ambient.SKIN[0]),
+        Color(Ambient.TROUSERS[0]), Ambient.ACCENT)
+    var actor := Transform3D(Basis(Vector3.UP, 1.1).scaled(Vector3.ONE * 1.052), Vector3(2, 0, 5))
+    var directions := [0, 0, 1, -1, -1, 1]
+    for index in range(Ambient.COMPONENTS.size()):
+        var component: String = Ambient.COMPONENTS[index]
+        var pivot := reference.get_node(component) as Node3D
+        var batch := crowd.get_node("CivicCorner/" + component) as MultiMeshInstance3D
+        var arrays := batch.multimesh.mesh.surface_get_arrays(0)
+        var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+        var valid_colors := true
+        for coord in uv:
+            valid_colors = valid_colors and coord.x > 0.0 and coord.x < 1.0
+        expect(valid_colors, component + " references valid outfit materials")
+        for gait in [-0.30, 0.0, 0.30]:
+            pivot.rotation.x = gait * directions[index]
+            var pose := crowd._component_pose(index, actor.basis, actor.origin, gait)
+            var source_points := PackedVector3Array()
+            _source_vertices(pivot, actor * pivot.transform, source_points)
+            if component == "Torso":
+                for joint_name in ["Hips", "Neck"]:
+                    var joint := reference.get_node(joint_name) as Node3D
+                    _source_vertices(joint, actor * joint.transform, source_points)
+            var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+            var matched := true
+            for target in source_points:
+                var found := false
+                for vertex in points:
+                    if (pose * vertex).distance_squared_to(target) < 0.000001:
+                        found = true
+                        break
+                matched = matched and found
+            expect(matched and not source_points.is_empty(), "%s matches resident geometry at gait %.2f" % [component, gait])
+    reference.free()
+
+func _source_vertices(node: Node3D, pose: Transform3D, result: PackedVector3Array) -> void:
+    if node is MeshInstance3D:
+        var arrays := (node as MeshInstance3D).mesh.surface_get_arrays(0)
+        for vertex: Vector3 in arrays[Mesh.ARRAY_VERTEX]:
+            result.append(pose * vertex)
+    for child: Node3D in node.get_children():
+        _source_vertices(child, pose * child.transform, result)

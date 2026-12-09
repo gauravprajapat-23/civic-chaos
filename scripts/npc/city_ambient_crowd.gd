@@ -4,6 +4,11 @@ extends Node3D
 ## The eight authoritative DistrictPedestrians still own crossing/collision/checkpoints.
 ## MultiMesh keeps up to eight walkers at six batches per active zone.
 const Squares = preload("res://scripts/world/world_002_public_spaces.gd")
+const Resident = preload("res://scripts/rendering/low_poly_character.gd")
+const OutfitShader = preload("res://scripts/rendering/ambient_resident.gdshader")
+const OUTFIT_COUNT := 40
+const STRIDE_DIRECTION := [0.0, 0.0, 1.0, -1.0, -1.0, 1.0]
+const ACCENT := Color(0.93, 0.80, 0.55)
 const MAX_ZONE_COUNT := 8
 const MOBILE_ZONE_LIMIT := 2
 const DESKTOP_ZONE_LIMIT := 3
@@ -57,31 +62,66 @@ static func route_sample(points: PackedVector2Array, lengths: PackedFloat32Array
             return Vector3(position.x, atan2(-tangent.x, -tangent.y), position.y)
     return Vector3.ZERO
 
+var _pivots := PackedVector3Array()
+
+## Merge the district pedestrian's actual meshes into six rigid batches.
+## UV.x selects the source material. Each walker selects one outfit row.
+func _resident_meshes() -> Array[Mesh]:
+    var model := Node3D.new()
+    var shirt := Color(SHIRTS[0])
+    var skin := Color(SKIN[0])
+    var pants := Color(TROUSERS[0])
+    var colors := Resident.outfit_colors(shirt, skin, pants, ACCENT)
+    Resident.build(model, shirt, skin, pants, ACCENT)
+    var meshes: Array[Mesh] = []
+    for component in COMPONENTS:
+        var pivot := model.get_node(component) as Node3D
+        var surface := SurfaceTool.new()
+        surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+        _append_geometry(surface, pivot, Transform3D.IDENTITY, colors)
+        if component == "Torso":
+            for name_in_body in ["Hips", "Neck"]:
+                var joint := model.get_node(name_in_body) as Node3D
+                _append_geometry(surface, joint, pivot.transform.affine_inverse() * joint.transform, colors)
+        surface.index()
+        meshes.append(surface.commit())
+        _pivots.append(pivot.position)
+    model.free()
+    return meshes
+
+static func _append_geometry(surface: SurfaceTool, node: Node3D, pose: Transform3D, colors: PackedColorArray) -> void:
+    if node is MeshInstance3D:
+        var visual := node as MeshInstance3D
+        var material := visual.material_override as StandardMaterial3D
+        var slot := colors.find(material.albedo_color)
+        var arrays := visual.mesh.surface_get_arrays(0)
+        var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+        var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+        var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+        for index in indices:
+            surface.set_uv(Vector2((slot + 0.5) / colors.size(), 0.0))
+            surface.set_normal((pose.basis * normals[index]).normalized())
+            surface.add_vertex(pose * vertices[index])
+    for child: Node3D in node.get_children():
+        _append_geometry(surface, child, pose * child.transform, colors)
+
+static func _outfit_material() -> ShaderMaterial:
+    var image := Image.new()
+    for row in range(OUTFIT_COUNT):
+        var colors := Resident.outfit_colors(Color(SHIRTS[row % SHIRTS.size()]),
+            Color(SKIN[row % SKIN.size()]), Color(TROUSERS[row % TROUSERS.size()]), ACCENT)
+        if row == 0:
+            image = Image.create_empty(colors.size(), OUTFIT_COUNT, false, Image.FORMAT_RGBA8)
+        for col in range(colors.size()):
+            image.set_pixel(col, row, colors[col])
+    var material := ShaderMaterial.new()
+    material.shader = OutfitShader
+    material.set_shader_parameter("outfits", ImageTexture.create_from_image(image))
+    return material
+
 func _ready() -> void:
-    var material := StandardMaterial3D.new()
-    material.vertex_color_use_as_albedo = true
-    material.roughness = 0.89
-    var torso := CapsuleMesh.new()
-    torso.radius = 0.205
-    torso.height = 0.57
-    torso.radial_segments = 7
-    torso.rings = 3
-    var head := SphereMesh.new()
-    head.radius = 0.126
-    head.height = 0.255
-    head.radial_segments = 7
-    head.rings = 4
-    var arm := CapsuleMesh.new()
-    arm.radius = 0.057
-    arm.height = 0.49
-    arm.radial_segments = 5
-    arm.rings = 2
-    var leg := CapsuleMesh.new()
-    leg.radius = 0.080
-    leg.height = 0.69
-    leg.radial_segments = 5
-    leg.rings = 2
-    var meshes: Array[Mesh] = [torso, head, arm, arm, leg, leg]
+    var material := _outfit_material()
+    var meshes := _resident_meshes()
     for spec in route_specs().slice(0, MAX_ZONE_COUNT):
         var points: PackedVector2Array = spec["points"]
         var area := Rect2(points[0], Vector2.ZERO)
@@ -98,12 +138,12 @@ func _ready() -> void:
         for index in range(COMPONENTS.size()):
             var multimesh := MultiMesh.new()
             multimesh.transform_format = MultiMesh.TRANSFORM_3D
-            multimesh.use_colors = true
+            multimesh.use_custom_data = true
             multimesh.mesh = meshes[index]
             multimesh.instance_count = count
             multimesh.visible_instance_count = 0
             multimesh.custom_aabb = AABB(Vector3(-area.size.x*0.5, -0.05, -area.size.y*0.5),
-                Vector3(area.size.x, 1.9, area.size.y))
+                Vector3(area.size.x, 2.2, area.size.y))
             var batch := MultiMeshInstance3D.new()
             batch.name = COMPONENTS[index]
             batch.multimesh = multimesh
@@ -171,22 +211,20 @@ func _pose_zone(zone: Dictionary, local_observer: Vector3) -> void:
         var stature := 0.92 + float((index*5) % 7) * 0.022
         var rotation := Basis(Vector3.UP, sample.y).scaled(Vector3.ONE * stature)
         var base := Vector3(sample.x-origin.x, absf(gait)*0.045, sample.z-origin.z)
-        var clothes := Color(SHIRTS[(index*3+str(zone["group"].name).length()) % SHIRTS.size()])
-        var skin := Color(SKIN[(index*2+str(zone["group"].name).length()) % SKIN.size()])
-        var trousers := Color(TROUSERS[index % TROUSERS.size()])
-        _part(parts[0], active, rotation, base, Vector3(0.0,1.12,0.0), 0.0, clothes)
-        _part(parts[1], active, rotation, base, Vector3(0.0,1.52,0.0), 0.0, skin)
-        _part(parts[2], active, rotation, base, Vector3(-0.244,1.02,0.04), gait, clothes.darkened(0.08))
-        _part(parts[3], active, rotation, base, Vector3(0.244,1.02,-0.04), -gait, clothes.darkened(0.08))
-        _part(parts[4], active, rotation, base, Vector3(-0.09,0.35,-gait*0.24), -gait, trousers)
-        _part(parts[5], active, rotation, base, Vector3(0.09,0.35,gait*0.24), gait, trousers)
+        var outfit_row := (index * 3 + str(zone["group"].name).length()) % OUTFIT_COUNT
+        var outfit := Color((outfit_row + 0.5) / OUTFIT_COUNT, 0, 0, 1)
+        # Pivot at the model's shoulders and hips for the whole stride.
+        for part_index in range(parts.size()):
+            var pose := _component_pose(part_index, rotation, base, gait)
+            parts[part_index].set_instance_transform(active, pose)
+            parts[part_index].set_instance_custom_data(active, outfit)
         active += 1
     for part in parts:
         part.visible_instance_count = active
 
-static func _part(batch: MultiMesh, index: int, turn: Basis, base: Vector3, offset: Vector3, pitch: float, tint: Color) -> void:
-    batch.set_instance_transform(index, Transform3D(turn * Basis(Vector3.RIGHT,pitch), base + turn*offset))
-    batch.set_instance_color(index, tint)
+func _component_pose(index: int, rotation: Basis, base: Vector3, gait: float) -> Transform3D:
+    return Transform3D(rotation * Basis(Vector3.RIGHT, gait * STRIDE_DIRECTION[index]),
+        base + rotation * _pivots[index])
 
 func summary() -> Dictionary:
     var shown_groups := 0

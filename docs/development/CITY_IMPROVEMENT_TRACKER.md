@@ -101,3 +101,7 @@ For **The Blocked Bus Stop** (CITY-P4 / Zone D), show a delivery van preventing 
 | Supplemental Linux regression · frontage and vehicle batch | Godot 4.7.2 passed 236/253 fixtures in the full invocation, all four replay checks and the deliberate failure check. City Access Walk (7/7), Riverfront Right of Way (23/23) and Building Distance LOD passed targeted reruns after the runner and fixture updates. Combined evidence covers 239/253. All 14 outstanding failures also appear in the earlier Linux baseline. This run does not satisfy Windows acceptance. |
 
 Outstanding Linux fixtures from this batch: `car_art_05f_motion_mirrors`, `game025_exploration_progression`, `game025_neighborhood_exploration`, `map_challenge_01_bends_and_turns`, `map_ui_03_pan_zoom_navigation`, `road_diag_02_stop_diagnostics`, `traffic_fix_13_actual_movement_label`, `ui_hud_01_compact_minimap`, `world_001a_network_compatibility`, `world_001b_organic_pilot`, `world_001e_map_parity`, `world_001f_save_contract`, `world_002b_public_spaces`, `world_003a_facade`.
+
+### Ambient pedestrian appearance
+
+The eight ambient zones use the same face, hair, clothing, shoes and shoulder/hip pivots as the district pedestrians. The six MultiMesh batches per visible zone support independent outfit colors. Linux Godot 4.7.2 passed the street-life fixture (166 checks), character visuals and pedestrian navigation. The pose regression compares the batched vertices to the original resident at rest and both stride extremes. Windows and Android visual review remains pending.
