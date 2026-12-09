@@ -353,3 +353,7 @@ func advance_wheels(travel_m: float, steer: float) -> void:
 	$FrontSteer.rotation.y = steer
 	for wheel: Node3D in [$FrontSteer/Wheel, $RearLeftWheel, $RearRightWheel]:
 		wheel.rotate_object_local(Vector3.RIGHT, -travel_m / 0.245)
+
+
+func update_motion_visuals(actual_travel_m: float, yaw_delta_rad: float) -> void:
+	advance_wheels(actual_travel_m, clampf(yaw_delta_rad * 3.0, -0.38, 0.38))

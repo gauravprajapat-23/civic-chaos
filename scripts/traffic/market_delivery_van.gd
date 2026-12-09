@@ -355,3 +355,7 @@ func advance_wheels(travel_m: float, steer: float) -> void:
 	for wheel: Node3D in [$Wheel_L_Front, $Wheel_R_Front, $Wheel_L_Rear, $Wheel_R_Rear]:
 		var yaw := steer if wheel.position.z < 0.0 else 0.0
 		wheel.basis = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, _wheel_roll)
+
+
+func update_motion_visuals(actual_travel_m: float, yaw_delta_rad: float) -> void:
+	advance_wheels(actual_travel_m, clampf(yaw_delta_rad * 3.0, -0.38, 0.38))

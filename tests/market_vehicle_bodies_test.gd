@@ -12,7 +12,7 @@ const DT := 0.05
 const VEHICLES := [
     {
         "id": "auto-rickshaw",
-        "scene": "res://scenes/traffic/market_auto_rickshaw.tscn",
+        "scene": "res://scenes/traffic/market_auto_rickshaw_agent.tscn",
         "minimum_size": Vector3(1.15, 1.6, 2.40),
         "maximum_size": Vector3(1.52, 1.95, 2.90),
         "wheel_radius": 0.245,
@@ -24,7 +24,7 @@ const VEHICLES := [
     },
     {
         "id": "delivery van",
-        "scene": "res://scenes/traffic/market_delivery_van.tscn",
+        "scene": "res://scenes/traffic/market_delivery_van_agent.tscn",
         "minimum_size": Vector3(1.60, 1.75, 3.65),
         "maximum_size": Vector3(2.12, 2.15, 4.10),
         "wheel_radius": 0.305,
@@ -59,25 +59,12 @@ func _run() -> void:
         _check(art != null, "%s scene exists" % label)
         if art == null:
             continue
-        var model := art.instantiate() as Node3D
-        if model == null:
-            _check(false, "%s has a 3D root" % label)
-            continue
-        var driver := Vehicle.new()
+        var driver := art.instantiate() as CivicVehicleAgent
         driver.feedback_enabled = false
         root.add_child(driver)
-        driver.add_child(model)
+        var model := driver.get_node("DetailVisuals") as Node3D
         var envelope := _bounds(model, model)
         _check_envelope(specification, model, envelope)
-        if envelope.has_volume():
-            _attach_probe(driver, envelope)
-            # Let static neighborhood/fixture shapes synchronize before any queries.
-            await physics_frame
-            await physics_frame
-            for target: int in turn_lanes:
-                _check_turn(driver, city_graph, incoming, target, envelope, label)
-            for initial_speed in [4.0, 8.0]:
-                _check_braking(driver, braking_graph, initial_speed, label)
         model.call("advance_wheels", float(specification["wheel_radius"]) * PI * 0.5, 0.2)
         for path: String in specification["wheels"]:
             var wheel := model.get_node(path) as Node3D
@@ -85,6 +72,16 @@ func _run() -> void:
             var yaw := 0.2 if path.contains("Front") else 0.0
             var expected := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -PI * 0.5)
             _check(local_basis.is_equal_approx(expected), "%s steers and rolls %s" % [label, path])
+        if envelope.has_volume():
+            _check_footprint(driver, envelope, label)
+            # Let static neighborhood/fixture shapes synchronize before any queries.
+            await physics_frame
+            await physics_frame
+            for target: int in turn_lanes:
+                _check_turn(driver, city_graph, incoming, target, envelope, label)
+            for initial_speed in [4.0, 8.0]:
+                _check_braking(driver, braking_graph, initial_speed, label)
+            await _check_obstacles(driver, braking_graph, label)
         driver.free()
 
     district.free()
@@ -138,23 +135,63 @@ func _bounds(model: Node3D, branch: Node3D) -> AABB:
     return bounds
 
 
-func _attach_probe(driver: CivicVehicleAgent, envelope: AABB) -> void:
-    var body := StaticBody3D.new()
-    body.name = "CollisionBody"
-    body.collision_layer = 4
-    body.collision_mask = 0
-    driver.add_child(body)
-    var collider := CollisionShape3D.new()
-    collider.name = "CollisionShape3D"
-    var shape := BoxShape3D.new()
-    # Standalone test collider covers the art envelope above the floor.
-    # Existing City physics treats its low road tops as supporting surfaces.
-    const FLOOR_CLEARANCE := 0.08
-    shape.size = Vector3(envelope.size.x, envelope.end.y - FLOOR_CLEARANCE, envelope.size.z)
-    collider.shape = shape
-    collider.position = Vector3(envelope.get_center().x, FLOOR_CLEARANCE + shape.size.y * 0.5,
-        envelope.get_center().z)
-    body.add_child(collider)
+func _check_footprint(driver: CivicVehicleAgent, envelope: AABB, label: String) -> void:
+    var collider := driver.get_node("CollisionBody/CollisionShape3D") as CollisionShape3D
+    var size := (collider.shape as BoxShape3D).size
+    var box := AABB(collider.position - size * 0.5, size)
+    for axis in [Vector3.AXIS_X, Vector3.AXIS_Z]:
+        _check(box.position[axis] <= envelope.position[axis] and box.end[axis] >= envelope.end[axis]
+            and box.size[axis] - envelope.size[axis] < 0.03, "%s collider fits horizontal silhouette" % label)
+    _check(is_equal_approx(box.position.y, 0.08) and absf(box.end.y - envelope.end.y) < 0.02,
+        "%s footprint clears pavement and reaches roof" % label)
+
+
+func _check_obstacles(driver: CivicVehicleAgent, graph: CivicRoadGraph, label: String) -> void:
+    var reasons := {1: "world_collider", 2: "player", 4: "lead_vehicle", 8: "pedestrian"}
+    var rear_path := "RearLeftWheel" if label == "auto-rickshaw" else "Wheel_L_Rear"
+    var wheel := driver.get_node("DetailVisuals/" + rear_path) as Node3D
+    var collider := driver.get_node("CollisionBody/CollisionShape3D") as CollisionShape3D
+    var front_extent := (collider.shape as BoxShape3D).size.z * 0.5 - collider.position.z
+    for layer: int in reasons:
+        var obstacle := StaticBody3D.new()
+        obstacle.collision_layer = layer
+        obstacle.collision_mask = 0
+        obstacle.position = Vector3(300, 0.8, -8)
+        var collision := CollisionShape3D.new()
+        var shape := BoxShape3D.new()
+        shape.size = Vector3(0.6, 1.6, 0.6)
+        collision.shape = shape
+        obstacle.add_child(collision)
+        root.add_child(obstacle)
+        await physics_frame
+        await physics_frame
+        driver.configure(graph, PackedInt32Array([1]), Profile.new())
+        driver.stop_requested = false
+        for step in range(180):
+            driver.advance_fixed(DT)
+            if not driver.last_physics_hold_reason.is_empty():
+                break
+        var stopped := driver.lane_distance_m
+        _check(driver.last_physics_hold_reason == reasons[layer] and is_zero_approx(driver.speed_mps)
+            and stopped > 0 and stopped < 8.0, "%s stops on approach to %s" % [label, reasons[layer]])
+        # Smaller acceleration steps can approach closer than the initial swept step.
+        for step in range(60):
+            driver.advance_fixed(DT)
+        stopped = driver.lane_distance_m
+        var clearance := 8.0 - shape.size.z * 0.5 - stopped - front_extent
+        var required := Vehicle.HUMAN_BUFFER_M if layer in [2, 8] else 0.0
+        _check(clearance >= required - 0.01 and clearance < required + 0.10,
+            "%s settled clearance %.3f for %s" % [label, clearance, reasons[layer]])
+        var held_wheel := wheel.basis
+        for step in range(8):
+            driver.advance_fixed(DT)
+        _check(is_equal_approx(driver.lane_distance_m, stopped) and wheel.basis.is_equal_approx(held_wheel),
+            "%s holds position and wheels at obstacle" % label)
+        obstacle.free()
+        await physics_frame
+        driver.advance_fixed(DT)
+        _check(driver.lane_distance_m > stopped and not wheel.basis.is_equal_approx(held_wheel),
+            "%s resumes movement and wheel roll on clearance" % label)
 
 
 func _city_lane(origin: String, destination: String) -> int:
