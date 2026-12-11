@@ -59,6 +59,22 @@ func _run() -> void:
     if not is_equal_approx(player.spring_arm.spring_length, 5.7):
         _fail("bike camera did not provide a wider third-person view")
         return
+    var standing := player.get_node("Visual") as Node3D
+    var seated := bike.find_child("MountedRiderRig", true, false) as Node3D
+    if standing.visible or seated == null or not seated.is_visible_in_tree():
+        _fail("mount must show only the seated player")
+        return
+    for pair in [
+            ["Head/Face", "RiderHead/Face"],
+            ["Torso/Shirt", "RiderTorso/Shirt"],
+            ["Hips", "RiderHips"]]:
+        var original := standing.get_node_or_null(pair[0]) as MeshInstance3D
+        var mounted := seated.get_node_or_null(pair[1]) as MeshInstance3D
+        if original == null or mounted == null or original.mesh != mounted.mesh or (
+                original.material_override != mounted.material_override) or (
+                not original.scale.is_equal_approx(mounted.scale)):
+            _fail("mounted avatar lost the player's appearance or scale: " + pair[0])
+            return
     var before: Vector3 = player.global_position
     Input.action_press("move_forward")
     for frame in range(45):
