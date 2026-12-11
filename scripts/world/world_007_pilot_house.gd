@@ -61,11 +61,33 @@ static func _lamp(parent: Node3D, label: String, at: Vector3) -> void:
     light.shadow_enabled = false
     parent.add_child(light)
 
+static func _add_indoor_camera_zone(home: Node3D) -> void:
+    var area := Area3D.new()
+    area.name = "IndoorCameraZone"
+    area.collision_layer = 0
+    area.collision_mask = 2
+    area.monitorable = false
+    area.position = Vector3(0, 2.85, 0.18)
+    var collider := CollisionShape3D.new()
+    var bounds := BoxShape3D.new()
+    bounds.size = Vector3(10.45, 5.70, 10.02)
+    collider.shape = bounds
+    area.add_child(collider)
+    area.body_entered.connect(func(body: Node3D) -> void:
+        if body is CivicPlayerController:
+            body.set_interior_camera_zone(area, true))
+    area.body_exited.connect(func(body: Node3D) -> void:
+        if body is CivicPlayerController:
+            body.set_interior_camera_zone(area, false))
+    home.add_child(area)
+
 static func build(parent: Node3D, label: String, origin: Vector3) -> Node3D:
     var home := Node3D.new()
     home.name = label
     home.position = origin
     parent.add_child(home)
+    if not Engine.is_editor_hint():
+        _add_indoor_camera_zone(home)
     var plaster := _paint("#dbc9ad")
     var trim := _paint("#4d5b52")
     var concrete := _paint("#82786b")

@@ -71,9 +71,12 @@ var _bike_speed: float = 0.0
 var _bike_heading: float = 0.0
 var _bike_steer: float = 0.0
 var _bike_guard: BoxShape3D
-var _mount_camera_length: float = 4.0
-var _mount_camera_height: float = 1.5
 var _bike_camera_recovering: bool = false
+var _walk_camera_length: float = 4.0
+var _walk_camera_height: float = 1.5
+var _interior_camera_zones: Dictionary = {}
+const INDOOR_CAMERA_LENGTH := 1.95
+const INDOOR_CAMERA_HEIGHT := 1.38
 var _bike_dismount_height_blend: float = 0.0
 
 func _ready() -> void:
@@ -81,6 +84,8 @@ func _ready() -> void:
         Color(0.19, 0.24, 0.35), Color(0.92, 0.72, 0.23), -0.9)
     _safe_spawn = global_position
     _gravity = float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
+    _walk_camera_length = spring_arm.spring_length
+    _walk_camera_height = camera_pivot.position.y
     _apply_camera_pitch()
     camera.current = true
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if OS.has_feature("mobile") else Input.MOUSE_MODE_CAPTURED
@@ -192,19 +197,31 @@ func _physics_process(delta: float) -> void:
             _bike_dismount_height_blend - delta / BIKE_MOUNT_ANIMATION_S)
         visual.position.y = lerpf(0.9, 1.33, _bike_dismount_height_blend)
     _animate_walk(delta)
-    if _bike_camera_recovering:
-        var easing: float = minf(1.0, delta * 14.0)
-        spring_arm.spring_length = lerpf(spring_arm.spring_length,
-            _mount_camera_length, easing)
-        camera_pivot.position.y = lerpf(camera_pivot.position.y,
-            _mount_camera_height, easing)
-        if absf(spring_arm.spring_length - _mount_camera_length) < 0.005 and (
-                absf(camera_pivot.position.y - _mount_camera_height) < 0.005):
-            spring_arm.spring_length = _mount_camera_length
-            camera_pivot.position.y = _mount_camera_height
-            _bike_camera_recovering = false
+    _ease_walking_camera(delta)
     if direction.length_squared() > 0.01:
         visual.rotation.y = lerp_angle(visual.rotation.y, atan2(-direction.x, -direction.z), minf(1.0, 12.0 * delta))
+
+## Enterable interiors opt in without depending on a building name or the world preset.
+func set_interior_camera_zone(zone: Area3D, inside: bool) -> void:
+    if inside:
+        _interior_camera_zones[zone.get_instance_id()] = weakref(zone)
+    else:
+        _interior_camera_zones.erase(zone.get_instance_id())
+
+func _ease_walking_camera(delta: float) -> void:
+    for id in _interior_camera_zones.keys():
+        if _interior_camera_zones[id].get_ref() == null:
+            _interior_camera_zones.erase(id)
+    var indoor := not _interior_camera_zones.is_empty()
+    var length := minf(_walk_camera_length, INDOOR_CAMERA_LENGTH) if indoor else _walk_camera_length
+    var height := minf(_walk_camera_height, INDOOR_CAMERA_HEIGHT) if indoor else _walk_camera_height
+    var easing: float = minf(1.0, delta * (14.0 if _bike_camera_recovering else 10.0))
+    spring_arm.spring_length = lerpf(spring_arm.spring_length, length, easing)
+    camera_pivot.position.y = lerpf(camera_pivot.position.y, height, easing)
+    if absf(spring_arm.spring_length - length) < 0.005 and absf(camera_pivot.position.y - height) < 0.005:
+        spring_arm.spring_length = length
+        camera_pivot.position.y = height
+        _bike_camera_recovering = false
 
 func mount_bike(bike: CivicRideableBike) -> bool:
     if _bike_exit_cooldown > 0.0:
@@ -243,8 +260,6 @@ func mount_bike(bike: CivicRideableBike) -> bool:
     _bike_heading = parked_heading
     ridden_bike.global_rotation.y = _bike_heading
     visual.rotation.y = _bike_heading - global_rotation.y
-    _mount_camera_length = spring_arm.spring_length
-    _mount_camera_height = camera_pivot.position.y
     spring_arm.spring_length = 5.7
     camera_pivot.position.y = 2.0
     visual.position.y = 0.9

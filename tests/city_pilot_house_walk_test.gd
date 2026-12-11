@@ -63,12 +63,16 @@ func _run() -> void:
         quit(1)
         return
     await _seed(driver, home.to_global(Vector3(0,0.25,-7.92)))
+    check(is_equal_approx(driver.spring_arm.spring_length, 4.0), "sidewalk keeps the original walking camera")
     var enter := PackedVector3Array([Vector3(0,0,-6.3),Vector3(0,0,-3.9), Vector3(0,0,-0.91),Vector3(-3.0,0,-0.91)])
     for i in range(enter.size()):
         enter[i] = home.to_global(enter[i])
     check(await _walk(driver,enter),"walk from sidewalk through the gate and kitchen doorway")
     check(driver.is_on_floor() and absf(driver.global_position.y-HOUSE.GROUND)<0.12,
         "kitchen floor is solid")
+    await _frames(36)
+    check(is_equal_approx(driver.spring_arm.spring_length, 1.95) and driver.spring_arm.collision_mask == 1,
+        "kitchen uses a shorter camera arm while preserving wall collision")
     var climb := PackedVector3Array([Vector3(0,0,-0.91),Vector3(1.45,0,0.5),Vector3(1.45,0,4.69),
         Vector3(HOUSE.STAIR_X,0,4.69),Vector3(HOUSE.STAIR_X,0,2.45),
         Vector3(HOUSE.STAIR_X,0,-2.67),Vector3(-1.60,0,-2.67),
@@ -78,6 +82,7 @@ func _run() -> void:
     check(await _walk(driver,climb),"walk upstairs via the stair flight into the upper room")
     check(driver.is_on_floor() and absf(driver.global_position.y-HOUSE.UPPER)<0.18,
         "player is on the actual upper-floor collision, not underneath it")
+    check(is_equal_approx(driver.spring_arm.spring_length, 1.95), "the upper room keeps the indoor camera")
     var exit_route := PackedVector3Array([Vector3(-1.60,0,-2.67),Vector3(HOUSE.STAIR_X,0,-2.67),
         Vector3(HOUSE.STAIR_X,0,2.45),Vector3(HOUSE.STAIR_X,0,4.69),
         Vector3(1.45,0,4.69),Vector3(1.45,0,0.5),Vector3(0,0,-3.9),Vector3(0,0,-7.92)])
@@ -86,6 +91,9 @@ func _run() -> void:
     check(await _walk(driver,exit_route),"descend the flight and leave through the same gate")
     check(driver.is_on_floor() and absf(driver.global_position.y-HOUSE.GROUND)<0.15,
         "return safely to the sidewalk")
+    await _frames(36)
+    check(is_equal_approx(driver.spring_arm.spring_length, 4.0) and is_equal_approx(driver.camera_pivot.position.y, 1.5),
+        "exiting restores the original walking camera and pivot")
     var gate := home.get_node("FrontGate") as AnimatableBody3D
     check(gate.opened and gate.collision_layer == (1 | 16), "gate starts open with a physical interaction body")
     await _seed(driver, home.to_global(Vector3(0,0.25,-4.65)))

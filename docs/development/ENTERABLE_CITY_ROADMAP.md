@@ -43,3 +43,7 @@ Read this tracker at the start of each phase, record pass/fail data, and start t
 ## Current verification
 
 Linux headless on Godot 4.7.2: pilot house 12/12 including real camera-targeted E/USE, blocked gate traversal, occupied swing protection, and the round trip to the upper floor. Existing city access walk, rideable bike, building distance LOD and world collision fixtures passed. These runs are not a substitute for a rendered Windows and real Android playthrough. Next: EC-02 door states and interior camera; the existing gate is not yet persistent across save/load.
+
+### EC-02A: pilot-house camera
+
+The walking camera now eases closer and slightly lower inside the house, retaining the spring arm's world collision mask. Both floors and stairs share one zone. Outside, the original walking camera restores; bike camera behavior is unchanged. Godot 4.7.2 headless: 16/16 house checks, 7/7 venue walk checks, and bike movement/identity checks passed. Rendered camera framing, gate persistence, dedicated player car and device tests remain open.
