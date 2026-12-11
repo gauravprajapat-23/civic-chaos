@@ -67,6 +67,10 @@ static func bike_steering_delta(axis: float, signed_speed: float, delta: float) 
         BIKE_MAX_LATERAL_ACCEL_MPS2 / speed)
     return -clampf(axis, -1.0, 1.0) * yaw_rate * delta * signf(signed_speed)
 var ridden_bike: CivicRideableBike
+var city_car: CivicDriveableCityCar
+var _car_exit_lock := 0.0
+var _car_saved_layer := 2
+var _car_saved_mask := 1
 var _bike_speed: float = 0.0
 var _bike_heading: float = 0.0
 var _bike_steer: float = 0.0
@@ -137,9 +141,12 @@ func _touch_can_look(point: Vector2) -> bool:
     return true
 
 func _physics_process(delta: float) -> void:
+    _car_exit_lock = maxf(0.0,_car_exit_lock-delta)
     _bike_exit_cooldown = maxf(0.0, _bike_exit_cooldown - delta)
     # Physics-space queries execute on the physics tick, not from input events.
     if _restore_pending:
+        if is_instance_valid(city_car) and not exit_city_car():
+            return
         if is_instance_valid(ridden_bike) and not dismount_bike():
             # Avoid changing the saved player position while the vehicle
             # footprint is occupied; retry the safe restore next tick.
@@ -164,6 +171,12 @@ func _physics_process(delta: float) -> void:
         rotate_camera(-look.x * gamepad_look_speed * delta, -look.y * gamepad_look_speed * delta)
     if is_instance_valid(ridden_bike):
         _advance_bike(delta)
+        return
+    if is_instance_valid(city_car):
+        city_car.advance(delta, Input.get_axis("move_left","move_right"),
+            Input.get_axis("move_back","move_forward"), Input.is_action_pressed("jump"),
+            Input.is_action_pressed("sprint"))
+        global_position = city_car.global_position
         return
     var input_vector := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
     var forward := -camera.global_transform.basis.z
@@ -223,8 +236,61 @@ func _ease_walking_camera(delta: float) -> void:
         camera_pivot.position.y = height
         _bike_camera_recovering = false
 
+func enter_city_car(car: CivicDriveableCityCar) -> bool:
+    if is_instance_valid(city_car) or is_instance_valid(ridden_bike) or _car_exit_lock > 0.0:
+        return false
+    if not is_instance_valid(car) or not car.can_enter(self):
+        return false
+    if not car.seat_driver(self,visual):
+        return false
+    city_car = car
+    _car_exit_lock = 0.40
+    _car_saved_layer = collision_layer
+    _car_saved_mask = collision_mask
+    collision_layer = 0
+    collision_mask = 0
+    visual.hide()
+    global_position = car.global_position
+    velocity = Vector3.ZERO
+    spring_arm.spring_length = 5.8
+    camera_pivot.position.y = 2.2
+    riding_changed.emit(true)
+    interaction_message.emit("CAR | W forward, S reverse, A/D steer, SPACE brake, Shift boost, E exit. Touch: joystick and BRAKE.")
+    return true
+
+func exit_city_car() -> bool:
+    if not is_instance_valid(city_car):
+        return false
+    if _car_exit_lock > 0.0 or absf(city_car.speed_mps) > 0.22:
+        interaction_message.emit("Brake and stop before leaving the car.")
+        return false
+    var car := city_car
+    var safe := Vector3.INF
+    for side in [1.0,-1.0]:
+        var next := car.ground_at(car.to_global(Vector3(side*CivicDriveableCityCar.STAND_OFF,0,0.10)))
+        var near := car.ground_at(car.to_global(Vector3(side*(CivicDriveableCityCar.WIDTH*0.5+0.43),0,0.10)))
+        if next.is_finite() and near.is_finite() and absf(next.y-car.global_position.y) < 0.32 and (
+                _rider_place_clear(near) and _rider_place_clear(next) and _rider_transfer_clear(near,next)):
+            safe = next
+            break
+    if not safe.is_finite():
+        interaction_message.emit("Both sides are blocked. Move the car before exiting.")
+        return false
+    city_car = null
+    car.unseat_driver()
+    global_position = safe
+    collision_layer = _car_saved_layer
+    collision_mask = _car_saved_mask
+    visual.show()
+    velocity = Vector3.ZERO
+    _car_exit_lock = 0.35
+    _bike_camera_recovering = true
+    riding_changed.emit(false)
+    interaction_message.emit("Car parked. You are on foot.")
+    return true
+
 func mount_bike(bike: CivicRideableBike) -> bool:
-    if _bike_exit_cooldown > 0.0:
+    if _bike_exit_cooldown > 0.0 or is_instance_valid(city_car):
         return false
     if not is_instance_valid(bike) or is_instance_valid(ridden_bike):
         return false
@@ -774,6 +840,9 @@ func _apply_camera_pitch() -> void:
     spring_arm.rotation.x = _pitch
 
 func try_interact() -> void:
+    if is_instance_valid(city_car):
+        exit_city_car()
+        return
     if is_instance_valid(ridden_bike):
         dismount_bike()
         return
@@ -802,6 +871,11 @@ func try_interact() -> void:
             bike.interact(self)
             interaction_attempted.emit(bike)
             return
+        for node in get_tree().get_nodes_in_group("civic_driveable_cars"):
+            var nearby_car := node as CivicDriveableCityCar
+            if nearby_car != null and enter_city_car(nearby_car):
+                interaction_attempted.emit(nearby_car)
+                return
         interaction_message.emit("Nothing to interact with" if hit.is_empty() else "No interaction available")
         return
     var target: Object = hit["collider"]

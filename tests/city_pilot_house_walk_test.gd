@@ -62,7 +62,23 @@ func _run() -> void:
         world.free()
         quit(1)
         return
-    await _seed(driver, home.to_global(Vector3(0,0.25,-7.92)))
+    var bike := world.get_node("PilotPracticeBike") as CivicRideableBike
+    await _seed(driver,bike.to_global(Vector3(-1.25,0.18,0.10)))
+    driver.try_interact()
+    check(driver.ridden_bike==bike,"start the neighborhood route by using the parked bike")
+    var bike_start := driver.global_position
+    Input.action_press("move_forward")
+    await _frames(41)
+    Input.action_release("move_forward")
+    Input.action_press("jump")
+    await _frames(29)
+    Input.action_release("jump")
+    check(driver.global_position.distance_to(bike_start)>0.85,"ride toward the pilot house")
+    driver.try_interact()
+    await _frames(44)
+    check(driver.ridden_bike==null,"brake and park the bike beside the house")
+    check(await _walk(driver,PackedVector3Array([Vector3(-10.68,0,4.50),Vector3(-13.0,0,4.50),home.to_global(Vector3(0,0,-7.92))])),
+        "walk from the parked bike to the house")
     check(is_equal_approx(driver.spring_arm.spring_length, 4.0), "sidewalk keeps the original walking camera")
     var enter := PackedVector3Array([Vector3(0,0,-6.3),Vector3(0,0,-3.9), Vector3(0,0,-0.91),Vector3(-3.0,0,-0.91)])
     for i in range(enter.size()):
@@ -94,6 +110,23 @@ func _run() -> void:
     await _frames(36)
     check(is_equal_approx(driver.spring_arm.spring_length, 4.0) and is_equal_approx(driver.camera_pivot.position.y, 1.5),
         "exiting restores the original walking camera and pivot")
+    var car := world.get_node("PilotPracticeCar") as CivicDriveableCityCar
+    check(await _walk(driver,PackedVector3Array([Vector3(-17.65,0,4.53),Vector3(-18.08,0,4.53),car.to_global(Vector3(1.70,0,0.14))])),
+        "walk from the same house exit to the practice car")
+    driver.try_interact()
+    check(driver.city_car==car,"use the parked practice car on the same walk")
+    var car_start := car.global_position
+    Input.action_press("move_forward")
+    await _frames(39)
+    Input.action_release("move_forward")
+    Input.action_press("jump")
+    await _frames(30)
+    Input.action_release("jump")
+    check(car.global_position.distance_to(car_start)>0.80,"drive the car without changing characters")
+    driver.try_interact()
+    await _frames(40)
+    check(driver.city_car==null and driver.visual.visible and driver.is_on_floor(),
+        "park and return to the same on-foot avatar")
     var gate := home.get_node("FrontGate") as AnimatableBody3D
     check(gate.opened and gate.collision_layer == (1 | 16), "gate starts open with a physical interaction body")
     await _seed(driver, home.to_global(Vector3(0,0.25,-4.65)))

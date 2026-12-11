@@ -17,6 +17,7 @@ const TrafficMarshalAssist = preload("res://scripts/civic/traffic_marshal_assist
 const MarshalControl = preload("res://scripts/civic/traffic_marshal_control.gd")
 const MarshalPanel = preload("res://scripts/ui/traffic_marshal_panel.gd")
 const Roadworks = preload("res://scripts/world/roadworks_detour.gd")
+const PracticeCar = preload("res://scripts/world/driveable_city_car.gd")
 const RideableBike = preload("res://scripts/world/rideable_bike.gd")
 const TrafficMarshalPost = preload("res://scripts/civic/wrong_way_report_marker.gd")
 const ParkingMission = preload("res://scripts/civic/illegal_parking_mission.gd")
@@ -187,6 +188,7 @@ func _ready() -> void:
     incident_card.dismissed.connect(_on_incident_card_dismissed)
     _create_traffic_marshal_station()
     _spawn_rideable_bikes()
+    _spawn_pilot_car()
     _setup_riverfront_driving()
     _marshal_panel = MarshalPanel.new() as CivicTrafficMarshalPanel
     _marshal_panel.name = "TrafficMarshalPanel"
@@ -294,6 +296,21 @@ func _spawn_rideable_bikes() -> void:
         bike.rotation.y = -PI * 0.5
         bike.add_to_group("civic_rideable_bikes")
         add_child(bike)
+
+func _spawn_pilot_car() -> void:
+    if get_node_or_null("Neighborhood/Building_-1_1/IndoorCameraZone") == null:
+        return
+    var car := PracticeCar.new() as CivicDriveableCityCar
+    car.name = "PilotPracticeCar"
+    car.position = Vector3(-20.7,0.085,6.4)
+    car.rotation.y = PI * 0.5
+    add_child(car)
+    var bike := RideableBike.new() as CivicRideableBike
+    bike.name = "PilotPracticeBike"
+    bike.position = Vector3(-8.5,0.16,5.95)
+    bike.rotation.y = PI * 0.5
+    bike.add_to_group("civic_rideable_bikes")
+    add_child(bike)
 
 func _create_traffic_marshal_station() -> void:
     _marshal_post = TrafficMarshalPost.new() as CivicWrongWayReportMarker
@@ -519,6 +536,9 @@ func _save_gameplay_checkpoint() -> bool:
     # VEHICLE-RIDE-01 does not alter the existing atomic save schema.
     # A rider must park before saving until vehicle ownership has a
     # dedicated serialized checkpoint, rather than writing a phantom bike.
+    if is_instance_valid(player.city_car):
+        _on_interaction_message("Park the car with E / EXIT before saving.")
+        return false
     if is_instance_valid(player.ridden_bike):
         _on_interaction_message("Park the bike with E / EXIT before saving.")
         return false
@@ -640,6 +660,9 @@ static func checkpoint_selected_document(selected: Variant = null) -> Dictionary
     return {}
 
 func _load_gameplay_checkpoint(selected: Variant = null) -> bool:
+    if is_instance_valid(player.city_car):
+        _on_interaction_message("Park the car with E / EXIT before loading a checkpoint.")
+        return false
     if is_instance_valid(player.ridden_bike):
         _on_interaction_message("Park the bike with E / EXIT before loading a checkpoint.")
         return false

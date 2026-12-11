@@ -44,6 +44,14 @@ Read this tracker at the start of each phase, record pass/fail data, and start t
 
 Linux headless on Godot 4.7.2: pilot house 12/12 including real camera-targeted E/USE, blocked gate traversal, occupied swing protection, and the round trip to the upper floor. Existing city access walk, rideable bike, building distance LOD and world collision fixtures passed. These runs are not a substitute for a rendered Windows and real Android playthrough. Next: EC-02 door states and interior camera; the existing gate is not yet persistent across save/load.
 
-### EC-02A: pilot-house camera
+### EC-04A/B/C: playable practice block
 
-The walking camera now eases closer and slightly lower inside the house, retaining the spring arm's world collision mask. Both floors and stairs share one zone. Outside, the original walking camera restores; bike camera behavior is unchanged. Godot 4.7.2 headless: 16/16 house checks, 7/7 venue walk checks, and bike movement/identity checks passed. Rendered camera framing, gate persistence, dedicated player car and device tests remain open.
+One labeled practice bike (X=-8.5, Z=5.95) and one teal right-hand-drive practice car (X=-20.7, Z=6.4) now flank the house. Open the normal city scene, not an experimental district preset. The house faces the main east–west road (X=-13, Z=13). Start at the bike, approach a side and press **E / USE**. Ride a short stretch, brake to stop, then **E / EXIT**. Walk around the parked bike via the sidewalk to the front gate. Climb to the bedroom/study and return outside. Approach the car broadside from the sidewalk, drive and park, then **E / EXIT** to walk again. A blocked side is skipped; if both sides are obstructed, stay in the car and move. Save and load from on foot. Parked car position is session-local; the checkpoint schema was not changed.
+
+Controls: **W/S** forward/reverse, **A/D** steer, **Space** brake, **Shift** boost; on Android use the existing joystick, **BRAKE**, **BOOST**, and **USE / EXIT**. The car is a separate player-controlled vehicle with full-body collision and does not take over any NPC car. The SeatedPlayer model reuses the player avatar’s original geometry and materials at authored scale, with a seated pose and steering response. The bike uses its pre-existing matching rider visuals. Smooth authored door/entry/exit animation, rendered cabin fit review, and device checks are not complete. This is a first playable block, not the full city expansion.
+
+Godot 4.7.2 headless results:
+- `city_pilot_house_walk_test.gd`: **24/24**, including one continuous bike → park → house → upstairs → outside → car → park → walk route with no relocation after its starting position. Separate closed-gate and reopen checks also pass.
+- `city_practice_car_test.gd`: **20/20** including matching face, hair, shirt, hips, shoes and hands; forward, steering, reverse, brake, collision, blocked exits, and camera restoration.
+- Existing bike movement/identity, venue walk (7/7), world collision and Riverfront driving (28/28) passed.
+- To play from source on Windows, import `project.godot` in Godot 4.7.2 and press **F6** from `scenes/core/main.tscn` or **F5** to use the configured main scene. Android APK export requires the corresponding templates and SDK. No Windows or physical Android playthrough is claimed.
