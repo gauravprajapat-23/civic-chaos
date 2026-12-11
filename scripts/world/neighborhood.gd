@@ -11,6 +11,7 @@ const MarketChowkProps = preload("res://scripts/world/market_chowk_props.gd")
 const World002Layout = preload("res://scripts/world/world_002_building_layout.gd")
 const World002Facades = preload("res://scripts/world/world_002_facade_identity.gd")
 const South = preload("res://scripts/world/world_005_south_riverfront.gd")
+const PilotHouse = preload("res://scripts/world/world_007_pilot_house.gd")
 const NorthYard = preload("res://scripts/world/world_003_north_yard.gd")
 const CityInfill = preload("res://scripts/world/city_block_infill.gd")
 const World002Spaces = preload("res://scripts/world/world_002_public_spaces.gd")
@@ -54,7 +55,11 @@ func rebuild() -> void:
             var height: float = building_height * [1.0, 1.25, 0.85, 1.5][variation]
             var width: float = [10.0, 9.0, 11.0, 9.5][variation]
             var center := Vector3(float(x) * (road_half + 9.0), height * 0.5, float(z) * (road_half + 9.0))
-            _block("Building_%d_%d" % [x, z], center, Vector3(width, height, width))
+            var label := "Building_%d_%d" % [x, z]
+            if x == -1 and z == 1 and CityRoadLayout.valid_district_dimensions(district_extent, road_width) and is_equal_approx(sidewalk_width, 2.0):
+                PilotHouse.build(self, label, Vector3(center.x, 0.0, center.z))
+            else:
+                _block(label, center, Vector3(width, height, width))
     _outer_blocks(half)
     _northwest_replacement_streets()
     _organic_road_pilot()
