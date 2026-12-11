@@ -52,6 +52,6 @@ Controls: **W/S** forward/reverse, **A/D** steer, **Space** brake, **Shift** boo
 
 Godot 4.7.2 headless results:
 - `city_pilot_house_walk_test.gd`: **24/24**, including one continuous bike → park → house → upstairs → outside → car → park → walk route with no relocation after its starting position. Separate closed-gate and reopen checks also pass.
-- `city_practice_car_test.gd`: **20/20** including matching face, hair, shirt, hips, shoes and hands; forward, steering, reverse, brake, collision, blocked exits, and camera restoration.
+- `city_practice_car_test.gd`: **21/21** including matching face, hair, shirt, hips, shoes and hands; forward, steering, reverse, brake, collision, blocked exits, and camera restoration.
 - Existing bike movement/identity, venue walk (7/7), world collision and Riverfront driving (28/28) passed.
 - To play from source on Windows, import `project.godot` in Godot 4.7.2 and press **F6** from `scenes/core/main.tscn` or **F5** to use the configured main scene. Android APK export requires the corresponding templates and SDK. No Windows or physical Android playthrough is claimed.

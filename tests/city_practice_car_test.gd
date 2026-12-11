@@ -56,6 +56,8 @@ func _run() -> void:
         check(standing.mesh==sitting.mesh and standing.material_override==sitting.material_override
             and standing.scale.is_equal_approx(sitting.scale),"Mesh, outfit and scale are identical for "+path)
     check(not world._save_gameplay_checkpoint() and not world._load_gameplay_checkpoint(),"Cannot save or load from the driver's seat.")
+    check(not driver.request_safe_restore(Vector3.ZERO,0.0) and not driver.restore_now_safe(Vector3.ZERO,0.0),
+        "Lower-level restore APIs also preserve the mounted vehicle and reject relocation.")
     var origin := car.global_position
     Input.action_press("move_forward")
     await frames(55)

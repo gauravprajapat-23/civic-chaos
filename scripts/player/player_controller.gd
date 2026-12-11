@@ -145,8 +145,6 @@ func _physics_process(delta: float) -> void:
     _bike_exit_cooldown = maxf(0.0, _bike_exit_cooldown - delta)
     # Physics-space queries execute on the physics tick, not from input events.
     if _restore_pending:
-        if is_instance_valid(city_car) and not exit_city_car():
-            return
         if is_instance_valid(ridden_bike) and not dismount_bike():
             # Avoid changing the saved player position while the vehicle
             # footprint is occupied; retry the safe restore next tick.
@@ -237,7 +235,7 @@ func _ease_walking_camera(delta: float) -> void:
         _bike_camera_recovering = false
 
 func enter_city_car(car: CivicDriveableCityCar) -> bool:
-    if is_instance_valid(city_car) or is_instance_valid(ridden_bike) or _car_exit_lock > 0.0:
+    if is_instance_valid(city_car) or is_instance_valid(ridden_bike) or _car_exit_lock > 0.0 or _restore_pending:
         return false
     if not is_instance_valid(car) or not car.can_enter(self):
         return false
@@ -617,6 +615,8 @@ func _limit_bike_motion(delta: float) -> void:
 ## Queue save restoration for the next physics tick so the space is unlocked.
 ## A queued restore is not considered successful until placement passes checks.
 func request_safe_restore(requested: Vector3, yaw: float) -> bool:
+    if is_instance_valid(city_car):
+        return false
     if not requested.is_finite() or not is_finite(yaw) or not is_inside_tree():
         return false
     _restore_position = requested
@@ -632,7 +632,7 @@ func request_safe_restore(requested: Vector3, yaw: float) -> bool:
 func restore_now_safe(requested: Vector3, yaw: float) -> bool:
     # A prepared world restore must not change bike ownership before
     # the checkpoint transaction commits; reject mounted restores.
-    if is_instance_valid(ridden_bike):
+    if is_instance_valid(ridden_bike) or is_instance_valid(city_car):
         return false
     _restore_pending = false
     if not requested.is_finite() or not is_finite(yaw) or not is_inside_tree():
