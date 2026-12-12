@@ -55,3 +55,5 @@ Godot 4.7.2 headless results:
 - `city_practice_car_test.gd`: **21/21** including matching face, hair, shirt, hips, shoes and hands; forward, steering, reverse, brake, collision, blocked exits, and camera restoration.
 - Existing bike movement/identity, venue walk (7/7), world collision and Riverfront driving (28/28) passed.
 - To play from source on Windows, import `project.godot` in Godot 4.7.2 and press **F6** from `scenes/core/main.tscn` or **F5** to use the configured main scene. Android APK export requires the corresponding templates and SDK. No Windows or physical Android playthrough is claimed.
+
+EC-04C parking follow-up: the car skips an exit occupied by a parked motorcycle and stays seated if the other side is also blocked. Non-solid civic markers still do not block the exit. The ground probe and bike dismount rules are unchanged. Godot 4.7.2 exported-pack verification: 24/24 car checks, 24/24 house-and-vehicles route checks, and all four targeted bike mount/dismount suites passed headless.

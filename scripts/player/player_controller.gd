@@ -67,6 +67,8 @@ static func bike_steering_delta(axis: float, signed_speed: float, delta: float) 
         BIKE_MAX_LATERAL_ACCEL_MPS2 / speed)
     return -clampf(axis, -1.0, 1.0) * yaw_rate * delta * signf(signed_speed)
 var ridden_bike: CivicRideableBike
+const RIDER_CLEARANCE_MASK := 1 | 4 | 8
+const CAR_EXIT_CLEARANCE_MASK := RIDER_CLEARANCE_MASK | 16 # Bike shares the interaction layer.
 var city_car: CivicDriveableCityCar
 var _car_exit_lock := 0.0
 var _car_saved_layer := 2
@@ -268,7 +270,9 @@ func exit_city_car() -> bool:
         var next := car.ground_at(car.to_global(Vector3(side*CivicDriveableCityCar.STAND_OFF,0,0.10)))
         var near := car.ground_at(car.to_global(Vector3(side*(CivicDriveableCityCar.WIDTH*0.5+0.43),0,0.10)))
         if next.is_finite() and near.is_finite() and absf(next.y-car.global_position.y) < 0.32 and (
-                _rider_place_clear(near) and _rider_place_clear(next) and _rider_transfer_clear(near,next)):
+                _rider_place_clear(near, CAR_EXIT_CLEARANCE_MASK) and
+                _rider_place_clear(next, CAR_EXIT_CLEARANCE_MASK) and
+                _rider_transfer_clear(near, next, CAR_EXIT_CLEARANCE_MASK)):
             safe = next
             break
     if not safe.is_finite():
@@ -404,7 +408,7 @@ func _bike_worksite_clear() -> bool:
 
 ## Reusable rider capsule test; physical riding and walking remain
 ## world-only for move_and_slide(), with NPC collision query enforcement.
-func _rider_place_clear(at: Vector3) -> bool:
+func _rider_place_clear(at: Vector3, clearance_mask: int = RIDER_CLEARANCE_MASK) -> bool:
     var body := get_node_or_null("CollisionShape3D") as CollisionShape3D
     if body == null or body.shape == null:
         return false
@@ -412,13 +416,16 @@ func _rider_place_clear(at: Vector3) -> bool:
     query.shape = body.shape
     query.transform = Transform3D(body.global_transform.basis,
         at + global_basis * body.position)
-    query.collision_mask = 1 | 4 | 8
+    query.collision_mask = clearance_mask
     query.exclude = [get_rid()]
     query.margin = 0.02
     var hits: Array[Dictionary] = get_world_3d().direct_space_state.intersect_shape(query, 16)
     for hit in hits:
         var obstacle := hit.get("collider") as CollisionObject3D
         if obstacle == null:
+            continue
+        # Layer 16 also contains nonblocking civic interaction markers.
+        if (obstacle.collision_layer & RIDER_CLEARANCE_MASK) == 0 and not (obstacle is CivicRideableBike):
             continue
         if (obstacle.collision_layer & 1) == 0:
             return false
@@ -438,11 +445,12 @@ func _rider_place_clear(at: Vector3) -> bool:
             return false
     return true
 
-func _rider_transfer_clear(start: Vector3, finish: Vector3) -> bool:
+func _rider_transfer_clear(start: Vector3, finish: Vector3,
+        clearance_mask: int = RIDER_CLEARANCE_MASK) -> bool:
     var delta: Vector3 = finish - start
     var steps: int = maxi(1, int(ceil(delta.length() / 0.3)))
     for step in range(1, steps + 1):
-        if not _rider_place_clear(start.lerp(finish, float(step) / float(steps))):
+        if not _rider_place_clear(start.lerp(finish, float(step) / float(steps)), clearance_mask):
             return false
     return true
 

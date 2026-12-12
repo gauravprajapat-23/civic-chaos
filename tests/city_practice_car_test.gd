@@ -101,8 +101,29 @@ func _run() -> void:
     for box in blocks:
         box.queue_free()
     await frames(4)
+    var bike := world.get_node("PilotPracticeBike") as CivicRideableBike
+    var preferred_exit := car.to_global(Vector3(CivicDriveableCityCar.STAND_OFF,0.0,0.10))
+    bike.global_position = preferred_exit
+    bike.global_rotation = car.global_rotation
+    var other_wall := place(world,car.to_global(Vector3(-CivicDriveableCityCar.STAND_OFF,0.7,0.1)))
+    await frames(4)
+    check(bike.rider==null and bike.collision_layer==16,"Parked motorcycle uses its dedicated collision layer.")
+    var denied := not driver.exit_city_car()
+    check(denied and driver.city_car==car and car.has_driver(),
+        "A parked bike and an obstacle opposite it keep the driver seated.")
+    if not denied:
+        world.free()
+        quit(1)
+        return
+    other_wall.queue_free()
+    # Non-solid civic interaction objects share layer 16 with the bike.
+    var marker := place(world,car.to_global(Vector3(-CivicDriveableCityCar.STAND_OFF,0.7,0.1)))
+    marker.collision_layer=16
+    await frames(3)
     driver.try_interact()
     await frames(40)
+    check(car.to_local(driver.global_position).x < -1.0,
+        "USE picks the clear side and ignores the non-solid interaction marker.")
     check(driver.city_car==null and not car.has_driver() and car.get_node_or_null("SeatedPlayer")==null,"USE parks and removes the seated representation.")
     check(driver.visual.visible and driver.collision_layer==2 and driver.is_on_floor(),"Walking identity, collision and floor support return.")
     check(is_equal_approx(driver.spring_arm.spring_length,4.0),"Walking camera recovers after exit.")
