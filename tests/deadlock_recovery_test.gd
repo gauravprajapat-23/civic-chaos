@@ -14,24 +14,72 @@ func _run() -> void:
     var detector := Detector.new()
     var slots := Reservations.new()
     var recovery := Recovery.new()
-    assert(recovery.configure(detector, slots, Router.new(graph)))
-    assert(detector.observe(1, 2, 0))
-    assert(detector.observe(2, 1, 0))
-    assert(detector.advance_to(20))
+    if not (recovery.configure(detector, slots, Router.new(graph))):
+        push_error("Failed requirement (original line 17): recovery.configure(detector, slots, Router.new(graph))")
+        quit(1)
+        return
+    if not (detector.observe(1, 2, 0)):
+        push_error("Failed requirement (original line 18): detector.observe(1, 2, 0)")
+        quit(1)
+        return
+    if not (detector.observe(2, 1, 0)):
+        push_error("Failed requirement (original line 19): detector.observe(2, 1, 0)")
+        quit(1)
+        return
+    if not (detector.advance_to(20)):
+        push_error("Failed requirement (original line 20): detector.advance_to(20)")
+        quit(1)
+        return
     var cycles := detector.detect_cycles()
-    assert(cycles.size() == 1)
+    if not (cycles.size() == 1):
+        push_error("Failed requirement (original line 22): cycles.size() == 1")
+        quit(1)
+        return
     var result := recovery.plan_recovery(cycles[0], {1: 1, 2: 3}, {1: 4, 2: 6}, 1)
-    assert(result["ok"])
-    assert(result["action"] == "replan")
-    assert(detector.detect_cycles().size() == 1)
-    assert(slots.request(99, PackedStringArray(["center"]), 20, 40)["granted"])
-    assert(slots.advance_to(20))
-    assert(slots.occupy(99, "center"))
-    assert(not recovery.repair_stale_reservation(99, "center"))
-    assert(slots.occupant("center") == 99)
-    assert(not slots.request(1, PackedStringArray(["center"]), 20, 30)["granted"])
-    assert(recovery.plan_recovery(cycles[0], {1: 1, 2: 3}, {1: 4, 2: 6}, 1, PackedInt32Array([4, 6]))["ok"] == false)
+    if not (result["ok"]):
+        push_error("Failed requirement (original line 24): result[\"ok\"]")
+        quit(1)
+        return
+    if not (result["action"] == "replan"):
+        push_error("Failed requirement (original line 25): result[\"action\"] == \"replan\"")
+        quit(1)
+        return
+    if not (detector.detect_cycles().size() == 1):
+        push_error("Failed requirement (original line 26): detector.detect_cycles().size() == 1")
+        quit(1)
+        return
+    if not (slots.request(99, PackedStringArray(["center"]), 20, 40)["granted"]):
+        push_error("Failed requirement (original line 27): slots.request(99, PackedStringArray([\"center\"]), 20, 40)[\"granted\"]")
+        quit(1)
+        return
+    if not (slots.advance_to(20)):
+        push_error("Failed requirement (original line 28): slots.advance_to(20)")
+        quit(1)
+        return
+    if not (slots.occupy(99, "center")):
+        push_error("Failed requirement (original line 29): slots.occupy(99, \"center\")")
+        quit(1)
+        return
+    if not (not recovery.repair_stale_reservation(99, "center")):
+        push_error("Failed requirement (original line 30): not recovery.repair_stale_reservation(99, \"center\")")
+        quit(1)
+        return
+    if not (slots.occupant("center") == 99):
+        push_error("Failed requirement (original line 31): slots.occupant(\"center\") == 99")
+        quit(1)
+        return
+    if not (not slots.request(1, PackedStringArray(["center"]), 20, 30)["granted"]):
+        push_error("Failed requirement (original line 32): not slots.request(1, PackedStringArray([\"center\"]), 20, 30)[\"granted\"]")
+        quit(1)
+        return
+    if not (recovery.plan_recovery(cycles[0], {1: 1, 2: 3}, {1: 4, 2: 6}, 1, PackedInt32Array([4, 6]))["ok"] == false):
+        push_error("Failed requirement (original line 33): recovery.plan_recovery(cycles[0], {1: 1, 2: 3}, {1: 4, 2: 6}, 1, PackedInt32Array([4, 6]))[\"ok\"] == false")
+        quit(1)
+        return
     recovery.acknowledge_recovery(1)
-    assert(detector.detect_cycles().is_empty())
+    if not (detector.detect_cycles().is_empty()):
+        push_error("Failed requirement (original line 35): detector.detect_cycles().is_empty()")
+        quit(1)
+        return
     print("CIVIC_CHAOS_DEADLOCK_RECOVERY_PASS")
     quit(0)

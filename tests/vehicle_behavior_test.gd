@@ -18,41 +18,89 @@ func _run() -> void:
         _fail("vehicle setup failed")
         return
     var behavior := Behavior.new()
-    assert(behavior.configure(agent, manager, 1))
+    if not (behavior.configure(agent, manager, 1)):
+        push_error("Failed requirement (original line 21): behavior.configure(agent, manager, 1)")
+        quit(1)
+        return
     behavior.advance_fixed(1, 0.05, false)
-    assert(behavior.state_name() == "approach")
+    if not (behavior.state_name() == "approach"):
+        push_error("Failed requirement (original line 23): behavior.state_name() == \"approach\"")
+        quit(1)
+        return
     var length: float = graph.get_lane(1).length_m()
     agent.lane_distance_m = length - 2.0
     behavior.advance_fixed(2, 0.05, false)
-    assert(behavior.state_name() == "waiting")
-    assert(agent.stop_requested)
+    if not (behavior.state_name() == "waiting"):
+        push_error("Failed requirement (original line 27): behavior.state_name() == \"waiting\"")
+        quit(1)
+        return
+    if not (agent.stop_requested):
+        push_error("Failed requirement (original line 28): agent.stop_requested")
+        quit(1)
+        return
     manager.advance_to(3)
     behavior.advance_fixed(3, 0.05, true)
-    assert(behavior.state_name() == "crossing")
-    assert(manager.occupant("center") == 1)
+    if not (behavior.state_name() == "crossing"):
+        push_error("Failed requirement (original line 31): behavior.state_name() == \"crossing\"")
+        quit(1)
+        return
+    if not (manager.occupant("center") == 1):
+        push_error("Failed requirement (original line 32): manager.occupant(\"center\") == 1")
+        quit(1)
+        return
     var other := Agent.new()
     root.add_child(other)
-    assert(other.configure(graph, PackedInt32Array([3, 6]), Profile.new()))
+    if not (other.configure(graph, PackedInt32Array([3, 6]), Profile.new())):
+        push_error("Failed requirement (original line 35): other.configure(graph, PackedInt32Array([3, 6]), Profile.new())")
+        quit(1)
+        return
     var competitor := Behavior.new()
-    assert(competitor.configure(other, manager, 2))
+    if not (competitor.configure(other, manager, 2)):
+        push_error("Failed requirement (original line 37): competitor.configure(other, manager, 2)")
+        quit(1)
+        return
     other.lane_distance_m = graph.get_lane(3).length_m() - 2.0
     competitor.advance_fixed(3, 0.05, true)
-    assert(competitor.state_name() == "waiting")
-    assert(other.stop_requested)
+    if not (competitor.state_name() == "waiting"):
+        push_error("Failed requirement (original line 40): competitor.state_name() == \"waiting\"")
+        quit(1)
+        return
+    if not (other.stop_requested):
+        push_error("Failed requirement (original line 41): other.stop_requested")
+        quit(1)
+        return
     agent.current_route_index = 1
     behavior.advance_fixed(4, 0.05, true)
-    assert(manager.occupant("center") == -1)
+    if not (manager.occupant("center") == -1):
+        push_error("Failed requirement (original line 44): manager.occupant(\"center\") == -1")
+        quit(1)
+        return
     manager.advance_to(5)
     competitor.advance_fixed(5, 0.05, true)
-    assert(competitor.state_name() == "crossing")
+    if not (competitor.state_name() == "crossing"):
+        push_error("Failed requirement (original line 47): competitor.state_name() == \"crossing\"")
+        quit(1)
+        return
     competitor.interrupt("emergency")
-    assert(competitor.state_name() == "recovery")
-    assert(manager.occupant("center") == -1)
+    if not (competitor.state_name() == "recovery"):
+        push_error("Failed requirement (original line 49): competitor.state_name() == \"recovery\"")
+        quit(1)
+        return
+    if not (manager.occupant("center") == -1):
+        push_error("Failed requirement (original line 50): manager.occupant(\"center\") == -1")
+        quit(1)
+        return
     var invalid := Behavior.new()
-    assert(invalid.configure(other, manager, 3))
+    if not (invalid.configure(other, manager, 3)):
+        push_error("Failed requirement (original line 52): invalid.configure(other, manager, 3)")
+        quit(1)
+        return
     other.route = PackedInt32Array()
     invalid.advance_fixed(6, 0.05, true)
-    assert(invalid.state_name() == "recovery")
+    if not (invalid.state_name() == "recovery"):
+        push_error("Failed requirement (original line 55): invalid.state_name() == \"recovery\"")
+        quit(1)
+        return
     print("CIVIC_CHAOS_VEHICLE_BEHAVIOR_PASS")
     quit(0)
 
