@@ -116,6 +116,24 @@ class RegressionRunnerTests(unittest.TestCase):
                     if other != name:
                         self.assertFalse(run_regression.test_passed(other, {"returncode": 0, "output": line}))
 
+    def test_enterable_summaries_require_fixture_specific_positive_count(self):
+        summaries = {
+            "enterable_door_reuse_test.gd": "CIVIC_CHAOS_ENTERABLE_DOOR_REUSE_PASS",
+            "enterable_venue_kit_walk_test.gd": "CIVIC_CHAOS_ENTERABLE_VENUE_WALK_PASS",
+            "smoke_test.gd": "CIVIC_CHAOS_SMOKE_PASS",
+        }
+        for name, marker in summaries.items():
+            good = marker + (": 8 scenes" if name == "smoke_test.gd" else " 17 checks, 0 failures")
+            with self.subTest(name=name):
+                self.assertTrue(run_regression.test_passed(name, {"returncode": 0, "output": good}))
+                for bad in (marker, marker + " checks=17 failures=0",
+                            marker + " 0 checks, 0 failures", marker + " 17 checks, 1 failures",
+                            "quoted " + good, good + "\\n" + good):
+                    self.assertFalse(run_regression.test_passed(name, {"returncode": 0, "output": bad}))
+                for other in summaries:
+                    if other != name:
+                        self.assertFalse(run_regression.test_passed(other, {"returncode": 0, "output": good}))
+
     def test_canonical_inventory_includes_workflow_and_disk(self):
         with tempfile.TemporaryDirectory() as folder:
             root = pathlib.Path(folder)

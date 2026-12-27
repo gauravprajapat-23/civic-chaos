@@ -56,6 +56,8 @@ CHECK_SUMMARY = r" [1-9][0-9]* checks, 0 failures"
 # A few fixtures emit a full check summary instead of a standalone marker.
 # Accept the complete, zero-failure line only for the named fixture.
 PASS_SUMMARIES = {
+    "enterable_door_reuse_test.gd": ("CIVIC_CHAOS_ENTERABLE_DOOR_REUSE_PASS", CHECK_SUMMARY),
+    "enterable_venue_kit_walk_test.gd": ("CIVIC_CHAOS_ENTERABLE_VENUE_WALK_PASS", CHECK_SUMMARY),
     "city_practice_car_test.gd": ("CIVIC_PRACTICE_CAR", CHECK_SUMMARY),
     "city_pilot_house_walk_test.gd": ("CIVIC_PILOT_HOUSE", CHECK_SUMMARY),
     "city_access_walk_test.gd": ("CIVIC_CITY_ACCESS_WALK", CHECK_SUMMARY),
@@ -107,7 +109,10 @@ def extract_pass_markers(output):
     for line in output.splitlines():
         match = PASS_LINE.fullmatch(line)
         if match:
-            markers.append(match[1])
+            # Summary fixtures require their full, positive check-count line,
+            # not a bare marker or an alternative checks= format.
+            if match[1] not in PASS_SUMMARY_PATTERNS:
+                markers.append(match[1])
             continue
         marker = line.partition(" ")[0].removesuffix(":")
         pattern = PASS_SUMMARY_PATTERNS.get(marker)
