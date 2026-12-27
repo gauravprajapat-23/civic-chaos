@@ -94,7 +94,10 @@ func _inside(anchor: Node3D) -> bool:
     return is_instance_valid(anchor) and _player.global_position.distance_to(anchor.global_position) <= AREA_RADIUS
 
 func _on_vehicle() -> bool:
-    return _player is CivicPlayerController and is_instance_valid((_player as CivicPlayerController).ridden_bike)
+    if not (_player is CivicPlayerController):
+        return false
+    var controller := _player as CivicPlayerController
+    return is_instance_valid(controller.ridden_bike) or is_instance_valid(controller.city_car)
 
 func _park_done() -> bool:
     return _ledger != null and _ledger.processed_events.has(PARK_EVENT)
