@@ -3,6 +3,9 @@ extends RefCounted
 ## PROG-01: read-only long-term goals derived from verified civic receipts.
 ## Never grants scores, rewrites missions, or trusts unaudited client counters.
 const GOALS: Array[int] = [3, 10, 25, 50]
+const Zones = preload("res://scripts/world/living_city_zones.gd")
+const EXPLORER_VISIT_TARGET: int = 4
+const EXPLORER_ACTIVITY_TARGET: int = 3
 ## Activity cycles, not real-world calendar dates: safe for offline saves,
 ## travel and device time changes. No separate rewards or streak penalties.
 const ROTATION_SIZE: int = 4
@@ -67,19 +70,21 @@ static func rank_for(reputation: int) -> String:
 ## visited places and the existing audited civic-work receipts. No points,
 ## currency, mission rewards or score changes are performed by this view.
 static func exploration_goal(visited: int, resolved: int, processed: Dictionary) -> Dictionary:
-    if visited < 0 or visited > 4:
+    # Expanded authored destinations may increase total discovered places,
+    # but the original recognition requirement is a minimum, not a cap.
+    if visited < 0 or visited > Zones.LOCATIONS.size():
         return {}
     var record: Dictionary = overview(500, resolved, processed)
     if record.is_empty():
         return {}
     var activities: int = int(record["activities"])
-    var eligible: bool = visited == 4 and activities >= 3
+    var eligible: bool = visited >= EXPLORER_VISIT_TARGET and activities >= EXPLORER_ACTIVITY_TARGET
     return {
         "title": "Neighborhood Guide",
         "visited": visited,
-        "visit_target": 4,
+        "visit_target": EXPLORER_VISIT_TARGET,
         "activities": activities,
-        "activity_target": 3,
+        "activity_target": EXPLORER_ACTIVITY_TARGET,
         "earned": eligible,
         "reward": "Explorer recognition (no civic score bonus)"
     }

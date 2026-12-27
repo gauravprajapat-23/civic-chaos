@@ -25,14 +25,21 @@ func _run() -> void:
     area.zone_discovered.connect(func(id: String, _title: String) -> void:
         signals.append(id)
     )
+    # WORLD-003 and WORLD-005 appended four destinations. Preserve the
+    # original four IDs while exercising the entire authored catalog.
+    var expected_ids: Array[String] = ["garden", "kiosk", "solar", "south",
+        "north_arcade", "north_depot", "riverfront_park", "station_mall"]
+    var actual_ids: Array[String] = []
     for zone in Zones.all():
+        actual_ids.append(str(zone["id"]))
         area.scan_position(zone["position"])
         area.scan_position(zone["position"])
-    if signals.size() != 4 or int(area.visit_state()["count"]) != 4:
+    if (actual_ids != expected_ids or signals != expected_ids or int(area.visit_state()["count"]) != expected_ids.size()
+            or int(area.visit_state()["total"]) != expected_ids.size()):
         _fail("repeat visits generated duplicate discoveries")
         return
     var checkpoint: Dictionary = area.checkpoint_state()
-    if not Exploration.checkpoint_valid(checkpoint):
+    if checkpoint.get("visited_ids") != expected_ids or not Exploration.checkpoint_valid(checkpoint):
         _fail("valid exploration checkpoint was rejected")
         return
     var corrupted: Dictionary = checkpoint.duplicate(true)
@@ -70,7 +77,7 @@ func _run() -> void:
     if not restored.configure(player) or not restored.restore_checkpoint(saved["exploration_checkpoint"]):
         _fail("saved exploration was not restored")
         return
-    if int(restored.visit_state()["count"]) != 4:
+    if int(restored.visit_state()["count"]) != expected_ids.size():
         _fail("visits disappeared after restore")
         return
     var repeat_notices: Array[String] = []
@@ -81,6 +88,21 @@ func _run() -> void:
         restored.scan_position(zone["position"])
     if not repeat_notices.is_empty():
         _fail("restored visits emitted discovery twice")
+        return
+    # A historical four-visit save remains valid and discovering new places
+    # cannot erase old recognition or emit old discoveries again.
+    var legacy := Exploration.new() as CivicLivingCityExploration
+    stage.add_child(legacy)
+    if not legacy.configure(player) or not legacy.restore_checkpoint({"schema_version": 1,
+            "visited_ids": expected_ids.slice(0, 4)}):
+        _fail("old four-landmark checkpoint no longer restores")
+        return
+    var new_notices: Array[String] = []
+    legacy.zone_discovered.connect(func(id: String, _title: String) -> void: new_notices.append(id))
+    for zone in Zones.all():
+        legacy.scan_position(zone["position"])
+    if new_notices != expected_ids.slice(4) or legacy.checkpoint_state() != checkpoint:
+        _fail("new landmarks replayed old notices or changed saved IDs")
         return
     if not Progression.exploration_goal(4, 3, {
         "free_roam:1:resolved": true,
@@ -103,6 +125,22 @@ func _run() -> void:
         "free_roam:3:resolved": true
     }).get("earned", false)):
         _fail("unvisited landmark unlocked recognition")
+        return
+    var verified: Dictionary = {"free_roam:1:resolved": true,
+        "free_roam:2:resolved": true, "free_roam:3:resolved": true}
+    var before: Dictionary = verified.duplicate(true)
+    for visited in range(expected_ids.size() + 1):
+        var recognition: Dictionary = Progression.exploration_goal(visited, 3, verified)
+        if (recognition.is_empty() or recognition.get("visited") != visited
+                or recognition.get("visit_target") != 4 or recognition.get("activity_target") != 3
+                or bool(recognition.get("earned")) != (visited >= 4)):
+            _fail("recognition disappeared or changed threshold at %d visits" % visited)
+            return
+    if (not Progression.exploration_goal(-1, 3, verified).is_empty()
+            or not Progression.exploration_goal(expected_ids.size() + 1, 3, verified).is_empty()
+            or bool(Progression.exploration_goal(expected_ids.size(), 3, {}).get("earned", false))
+            or verified != before):
+        _fail("invalid visit count, fabricated receipts or receipt mutation accepted")
         return
     for suffix in ["", ".tmp", ".bak", ".bak.tmp"]:
         if FileAccess.file_exists(PATH + suffix):
