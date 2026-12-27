@@ -10,7 +10,7 @@ const DEFAULT_PATH: String = "user://civic_chaos_save.json"
 ## A save is only promoted after the temporary generation is parsed and
 ## verified. The last valid primary is copied through a separately verified
 ## backup staging file before replacement.
-static func write_save(payload: Dictionary, path: String = DEFAULT_PATH) -> bool:
+static func write_save(payload: Dictionary, path: String = DEFAULT_PATH, preserve_backup: bool = false) -> bool:
     if payload.has("version") or payload.has("checksum") or not _valid_player(payload):
         return false
     var document: Dictionary = payload.duplicate(true)
@@ -25,6 +25,10 @@ static func write_save(payload: Dictionary, path: String = DEFAULT_PATH) -> bool
     var primary_path: String = ProjectSettings.globalize_path(path)
     var backup_stage_path: String = ProjectSettings.globalize_path(backup_stage)
     var backup_path: String = ProjectSettings.globalize_path(backup)
+    # Recovery from a semantic rejection must not promote that rejected
+    # primary over the verified older generation on the very next save.
+    if preserve_backup and _read_one(backup).is_empty():
+        return false
     var file := FileAccess.open(temporary, FileAccess.WRITE)
     if file == null:
         return false
@@ -34,7 +38,7 @@ static func write_save(payload: Dictionary, path: String = DEFAULT_PATH) -> bool
     if _read_one(temporary).is_empty():
         DirAccess.remove_absolute(temp_path)
         return false
-    if FileAccess.file_exists(path) and not _read_one(path).is_empty():
+    if not preserve_backup and FileAccess.file_exists(path) and not _read_one(path).is_empty():
         # Do not overwrite a valid backup with a corrupted main document.
         if DirAccess.copy_absolute(primary_path, backup_stage_path) != OK:
             DirAccess.remove_absolute(temp_path)
@@ -61,6 +65,14 @@ static func read_save_detail(path: String = DEFAULT_PATH) -> Dictionary:
     var primary: Dictionary = _read_one(path)
     if not primary.is_empty():
         return {"ok": true, "source": "primary", "data": primary}
+    var backup: Dictionary = _read_one(path + ".bak")
+    if not backup.is_empty():
+        return {"ok": true, "source": "backup", "data": backup}
+    return {"ok": false, "source": "none", "data": {}}
+
+## Explicit semantic recovery: a checksum-valid primary can still be unsafe
+## to restore into the city. Never overwrite it or implicitly mix generations.
+static func read_backup_detail(path: String = DEFAULT_PATH) -> Dictionary:
     var backup: Dictionary = _read_one(path + ".bak")
     if not backup.is_empty():
         return {"ok": true, "source": "backup", "data": backup}

@@ -586,17 +586,14 @@ static func checkpoint_valid(raw: Variant, civic: Variant) -> bool:
             return false
     return true
 
-func restore_checkpoint(raw: Variant) -> bool:
+## Prepare every fallible component against the incoming civic/physical
+## state while retaining the old director and props. The caller owns the
+## prepared pair until either commit or discard.
+func prepare_checkpoint_restore(raw: Variant) -> Dictionary:
     if director == null or session == null or not checkpoint_valid(raw, session.snapshot()):
-        return false
+        return {}
     var data: Dictionary = raw
-    # Idempotent load: the same already-staged checkpoint must not be
-    # rejected by its own active evidence colliders, or respawn duplicates.
-    # Static civic/checkpoint validation above still runs before this path.
-    if data == checkpoint_state():
-        _sync_improvements()
-        _sync_support_beacon()
-        return true
+    var same: bool = data == checkpoint_state()
     var proposed: Dictionary = data["active_event"].duplicate(true)
     var new_last: String = str(data.get("last_location_id", ""))
     if int(data["schema_version"]) == 1 and not proposed.is_empty():
@@ -605,24 +602,72 @@ func restore_checkpoint(raw: Variant) -> bool:
         proposed["tier"] = "routine"
         proposed["deadline_tick"] = int(data["director"]["active_instances"][0]["end_tick"])
         new_last = str(proposed["site_id"])
-    # Preflight before modifying the currently staged props or event director.
     if not proposed.is_empty() and not str(proposed["site_id"]).begins_with("legacy_"):
         if not _site_is_safe(str(proposed["site_id"]), true):
-            return false
+            return {}
+    # Even an idempotent event must remain physically safe in the incoming
+    # city snapshot. Own prior evidence colliders are excluded by the probe.
+    if same:
+        return {"same": true, "data": data.duplicate(true)}
+    var next_director: CivicEventDirector = new_director()
+    if next_director == null or not next_director.restore_checkpoint(data["director"]):
+        return {}
+    var pair: Array[CivicCleanupTarget] = []
+    if not proposed.is_empty():
+        pair = _prepare_target_pair(str(proposed["kind"]), str(proposed["site_id"]))
+        if pair.size() != 2:
+            return {}
+    return {"same": false, "data": data.duplicate(true), "proposed": proposed,
+        "last": new_last, "director": next_director, "targets": pair}
+
+func _prepare_target_pair(kind: String, site_id: String) -> Array[CivicCleanupTarget]:
+    var site: Dictionary = Challenges.site(site_id, kind)
+    var info: Dictionary = Challenges.details(kind)
+    if site.is_empty() or info.is_empty() or not is_inside_tree():
+        return []
+    var evidence := Target.new() as CivicCleanupTarget
+    evidence.name = "FreeRoamEvidence"
+    evidence.configure(str(info["primary_kind"]), 0, str(info["primary_label"]))
+    evidence.position = site["source"]
+    evidence.activated.connect(_on_target_activated)
+    var destination := Target.new() as CivicCleanupTarget
+    destination.name = "FreeRoamDestination"
+    destination.configure(str(info["receiver_kind"]), 1, str(info["receiver_label"]))
+    destination.position = site["destination"]
+    destination.activated.connect(_on_target_activated)
+    return [evidence, destination]
+
+func discard_checkpoint_restore(prepared: Dictionary) -> void:
+    for target in prepared.get("targets", []):
+        if is_instance_valid(target) and target.get_parent() == null:
+            target.free()
+    prepared.clear()
+
+## All validation, director construction and target creation happened before
+## this commit. No fallible lookup or physical probe can destroy old props.
+func commit_checkpoint_restore(prepared: Dictionary) -> void:
+    if bool(prepared.get("same", false)):
+        _sync_improvements()
+        _sync_support_beacon()
+        prepared.clear()
+        return
+    var data: Dictionary = prepared["data"]
     _clear_targets()
-    if not proposed.is_empty() and not _stage_targets(str(proposed["kind"]), str(proposed["site_id"])):
-        return false
-    if not director.restore_checkpoint(data["director"]):
-        _clear_targets()
-        return false
+    director = prepared["director"]
+    var pair: Array = prepared["targets"]
+    if pair.size() == 2:
+        primary = pair[0] as CivicCleanupTarget
+        receiver = pair[1] as CivicCleanupTarget
+        add_child(primary)
+        add_child(receiver)
     tick = int(data["tick"])
     _seconds = float(data["seconds"])
     next_spawn_tick = int(data["next_spawn_tick"])
     resolved_total = int(data["resolved_total"])
     expired_total = int(data["expired_total"])
     _sync_improvements()
-    active_event = proposed
-    last_location_id = new_last
+    active_event = prepared["proposed"]
+    last_location_id = str(prepared["last"])
     if not active_event.is_empty() and int(active_event["stage"]) >= 2:
         _set_carried(true)
     _sync_support_beacon()
@@ -631,6 +676,13 @@ func restore_checkpoint(raw: Variant) -> bool:
     else:
         feedback = "Restored a live public-space event. Continue from the physical evidence."
         _notify_witness("spawned")
+    prepared.clear()
+
+func restore_checkpoint(raw: Variant) -> bool:
+    var prepared: Dictionary = prepare_checkpoint_restore(raw)
+    if prepared.is_empty():
+        return false
+    commit_checkpoint_restore(prepared)
     return true
 
 func _say(message: String) -> void:

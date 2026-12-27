@@ -68,7 +68,12 @@ static func from_json(data: String) -> CivicIncidentManager:
     var parser := JSON.new()
     if parser.parse(data) != OK:
         return null
-    var parsed: Variant = parser.data
+    return from_snapshot(parser.data)
+
+## Restore an already validated in-memory snapshot without passing integer
+## identities/ticks through JSON's float representation. Both disk and live
+## snapshots still use the same manager reconstruction contract.
+static func from_snapshot(parsed: Variant) -> CivicIncidentManager:
     if not parsed is Dictionary:
         return null
     var value: Dictionary = parsed

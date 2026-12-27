@@ -11,6 +11,7 @@ var dialogue_label: Label
 var help_label: Label
 var reload_button: Button
 var restart_button: Button
+var retry_stage_button: Button
 var confirmation: ConfirmationDialog
 var _state: Dictionary = {}
 var guide_frame: MarginContainer
@@ -75,6 +76,12 @@ func _ready() -> void:
     objective_label.max_lines_visible = 2
     mission_label.max_lines_visible = 1
     waypoint_label.max_lines_visible = 1
+    retry_stage_button = Button.new()
+    retry_stage_button.name = "RetryStage"
+    retry_stage_button.text = "Retry staging"
+    retry_stage_button.custom_minimum_size.y = 48.0
+    retry_stage_button.pressed.connect(func() -> void: recovery_action_requested.emit("retry_stage"))
+    stack.add_child(retry_stage_button)
     var actions := HBoxContainer.new()
     actions.name = "RecoveryActions"
     stack.add_child(actions)
@@ -145,6 +152,8 @@ func update_guide(state: Dictionary, actor_position: Vector3, forward: Vector3) 
     restart_button.visible = can_recover
     help_label.visible = can_recover
     help_label.text = str(state.get("recovery_reason", ""))
+    retry_stage_button.visible = can_recover and bool(state.get("retry_stage_available", false))
+    retry_stage_button.disabled = not retry_stage_button.visible
     reload_button.disabled = not can_recover
     restart_button.disabled = not can_recover
 

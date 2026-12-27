@@ -9,6 +9,12 @@ var guide_scroll: ScrollContainer
 var guide_button: Button
 var close_guide_button: Button
 var start_button: Button
+var continue_button: Button
+var start_confirmation: ConfirmationDialog
+var menu_status: Label
+const SaveRepo = preload("res://scripts/core/save_repository.gd")
+const CONTINUE_META: StringName = &"civic_continue_checkpoint"
+var checkpoint_path: String = SaveRepo.DEFAULT_PATH
 
 func _ready() -> void:
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -40,6 +46,11 @@ func _style_menu() -> void:
     subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     start_button = content.get_node("StartButton") as Button
     start_button.text = "START STORY"
+    continue_button = Button.new()
+    continue_button.name = "ContinueButton"
+    continue_button.pressed.connect(_on_continue_pressed)
+    content.add_child(continue_button)
+    content.move_child(continue_button, start_button.get_index())
     guide_button = Button.new()
     guide_button.name = "HowToPlayButton"
     guide_button.text = "HOW TO PLAY"
@@ -48,7 +59,7 @@ func _style_menu() -> void:
     content.move_child(guide_button, content.get_child_count() - 2)
     var quit_button := content.get_node("QuitButton") as Button
     quit_button.text = "QUIT"
-    for button in [start_button, guide_button, quit_button]:
+    for button in [start_button, continue_button, guide_button, quit_button]:
         button.custom_minimum_size.y = 54.0
         button.focus_mode = Control.FOCUS_ALL
         button.add_theme_font_size_override("font_size", 18)
@@ -65,7 +76,22 @@ func _style_menu() -> void:
         focused.bg_color = Color(0.24, 0.39, 0.47)
         button.add_theme_stylebox_override("hover", focused)
         button.add_theme_stylebox_override("focus", focused)
-    start_button.grab_focus()
+    start_confirmation = ConfirmationDialog.new()
+    start_confirmation.name = "StartStoryConfirmation"
+    start_confirmation.title = "Start a new story?"
+    start_confirmation.dialog_text = "Start from the beginning? The existing checkpoint stays until you save new progress."
+    start_confirmation.confirmed.connect(_start_fresh_story)
+    add_child(start_confirmation)
+    menu_status = Label.new()
+    menu_status.name = "CheckpointStatus"
+    menu_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    menu_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    content.add_child(menu_status)
+    _refresh_continue()
+    if continue_button.visible:
+        continue_button.grab_focus()
+    else:
+        start_button.grab_focus()
 
 func _build_guide() -> void:
     guide_backdrop = ColorRect.new()
@@ -117,7 +143,7 @@ func _build_guide() -> void:
         + "E: Interact   F1: Pause   F5: Save   F9: Load\\n"
         + "F2: District results (after unlock)   F10: Restart   F12: Menu\\n\\n"
         + "TOUCH CONTROLS\\n"
-        + "Directional buttons move; drag the right side to look. Use RUN, JUMP, USE and PAUSE.\\n\\n"
+        + "Use the analog movement stick and drag the right side to look. RUN, JUMP, USE and PAUSE control play. The Pause menu offers Save, Load, Backup and Restart.\\n\\n"
         + "STORY OBJECTIVES\\n"
         + "1. Inspect the footpath tutorial.\\n"
         + "2. Report wrong-way traffic and wait for safe towing.\\n"
@@ -174,8 +200,38 @@ func _unhandled_key_input(event: InputEvent) -> void:
             hide_guide()
             get_viewport().set_input_as_handled()
 
+func _refresh_continue() -> void:
+    var chosen: Dictionary = SaveRepo.read_save_detail(checkpoint_path)
+    var available: bool = bool(chosen.get("ok", false))
+    continue_button.visible = available
+    continue_button.disabled = not available
+    continue_button.text = "CONTINUE FROM BACKUP" if str(chosen.get("source", "")) == "backup" else "CONTINUE"
+    menu_status.text = "Verified backup available; the city will check safe restoration." if available and str(chosen.get("source", "")) == "backup" else ("Saved progress available." if available else "")
+
+func _on_continue_pressed() -> void:
+    var chosen: Dictionary = SaveRepo.read_save_detail(checkpoint_path)
+    if not bool(chosen.get("ok", false)):
+        _refresh_continue()
+        menu_status.text = "No verified checkpoint is available."
+        return
+    get_tree().set_meta(CONTINUE_META, chosen.duplicate(true))
+    var result: Error = get_tree().change_scene_to_file("res://scenes/core/main.tscn")
+    if result != OK:
+        get_tree().remove_meta(CONTINUE_META)
+        menu_status.text = "Could not open saved story."
+
+func _start_fresh_story() -> void:
+    if get_tree().has_meta(CONTINUE_META):
+        get_tree().remove_meta(CONTINUE_META)
+    var result: Error = get_tree().change_scene_to_file("res://scenes/core/main.tscn")
+    if result != OK:
+        menu_status.text = "Could not start a new story."
+
 func _on_start_pressed() -> void:
-    get_tree().change_scene_to_file("res://scenes/core/main.tscn")
+    if bool(SaveRepo.read_save_detail(checkpoint_path).get("ok", false)):
+        start_confirmation.popup_centered()
+    else:
+        _start_fresh_story()
 
 func _on_quit_pressed() -> void:
     get_tree().quit()

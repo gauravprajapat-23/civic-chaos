@@ -56,14 +56,26 @@ func configure(world_root: Node3D, player_actor: Node3D, hud: CivicStatusHUD = n
     _world = world_root
     _player = player_actor
     _hud = hud
+    _spawn_tutorial_marker()
+    _publish()
+    return true
+
+func _spawn_tutorial_marker() -> void:
     marker = Marker.new() as CivicIncidentMarker
     marker.name = "MarketFootpathObstruction"
     marker.position = Vector3(5.0, 0.21, -14.0)
     marker.incident_id = incident_id
+    marker.process_mode = Node.PROCESS_MODE_PAUSABLE
     _world.add_child(marker)
     marker.activated.connect(_on_marker_activated)
-    _publish()
-    return true
+
+func _retire_tutorial_marker() -> void:
+    if is_instance_valid(marker):
+        marker.collision_layer = 0
+        marker.collision_mask = 0
+        marker.visible = false
+        marker.queue_free()
+    marker = null
 
 ## E / USE presents actual evidence and explicit safe actions.
 ## The UI is optional so tests and non-visual clients can use the same rules.
@@ -317,7 +329,7 @@ func restore(data: Variant) -> bool:
     if not can_restore(data) or incident_id < 0:
         return false
     var saved: Dictionary = _normalized_saved_state(data)
-    var replacement: CivicIncidentManager = CivicIncidentManager.from_json(JSON.stringify(saved["incidents"]))
+    var replacement: CivicIncidentManager = CivicIncidentManager.from_snapshot(saved["incidents"])
     if replacement == null:
         return false
     var next_missions := CivicMissionManager.new()
@@ -335,10 +347,14 @@ func restore(data: Variant) -> bool:
     cleanup_requested = saved["cleanup_requested"]
     finished = saved["finished"]
     feedback = saved["feedback"]
-    # The physical obstruction must match progress. Queued deletion is
-    # resolved on the next frame; do not respawn a completed incident.
-    if (cleanup_requested or finished) and is_instance_valid(marker):
-        marker.queue_free()
+    # The physical obstruction must match progress, including a rollback
+    # to an earlier tutorial after a later checkpoint stage fails. Retire
+    # collision immediately; a queued node cannot be revived.
+    if cleanup_requested or finished:
+        _retire_tutorial_marker()
+    elif not is_instance_valid(marker) or marker.is_queued_for_deletion():
+        _retire_tutorial_marker()
+        _spawn_tutorial_marker()
     _publish()
     return true
 

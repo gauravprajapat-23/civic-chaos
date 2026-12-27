@@ -40,15 +40,18 @@ shadow_enabled = false
 environment = SubResource("DistrictEnvironment")
 
 [node name="FourWayJunction" parent="." instance=ExtResource("5_junction")]
+process_mode = 1
 position = Vector3(0, 0.07, 0)
 
 [node name="Neighborhood" parent="." instance=ExtResource("6_district")]
+process_mode = 1
 
 [node name="PlayerRoot" parent="." instance=ExtResource("2_player")]
 process_mode = 1
 position = Vector3(5.7, 0.25, -8.0)
 
 [node name="CivicInfoPoint" parent="." instance=ExtResource("3_marker")]
+process_mode = 1
 position = Vector3(-7, 0, -12)
 
 [node name="GameLifecycle" type="Node" parent="."]
@@ -90,10 +93,46 @@ text = "GAME PAUSED"
 horizontal_alignment = 1
 
 [node name="ResumeButton" type="Button" parent="CanvasLayer/PausePanel/VBoxContainer"]
+custom_minimum_size = Vector2(260, 44)
 text = "Resume"
 
+[node name="CheckpointActions" type="HBoxContainer" parent="CanvasLayer/PausePanel/VBoxContainer"]
+
+[node name="SaveButton" type="Button" parent="CanvasLayer/PausePanel/VBoxContainer/CheckpointActions"]
+custom_minimum_size = Vector2(124, 44)
+size_flags_horizontal = 3
+text = "Save"
+
+[node name="LoadButton" type="Button" parent="CanvasLayer/PausePanel/VBoxContainer/CheckpointActions"]
+custom_minimum_size = Vector2(124, 44)
+size_flags_horizontal = 3
+text = "Load"
+
+[node name="RecoveryActions" type="HBoxContainer" parent="CanvasLayer/PausePanel/VBoxContainer"]
+
+[node name="BackupButton" type="Button" parent="CanvasLayer/PausePanel/VBoxContainer/RecoveryActions"]
+custom_minimum_size = Vector2(124, 44)
+size_flags_horizontal = 3
+text = "Load backup"
+
+[node name="RestartButton" type="Button" parent="CanvasLayer/PausePanel/VBoxContainer/RecoveryActions"]
+custom_minimum_size = Vector2(124, 44)
+size_flags_horizontal = 3
+text = "Restart"
+
+[node name="PauseStatus" type="Label" parent="CanvasLayer/PausePanel/VBoxContainer"]
+custom_minimum_size = Vector2(260, 40)
+autowrap_mode = 2
+horizontal_alignment = 1
+text = "Save progress or return to play."
+
 [node name="MenuButton" type="Button" parent="CanvasLayer/PausePanel/VBoxContainer"]
+custom_minimum_size = Vector2(260, 44)
 text = "Main Menu"
 
 [connection signal="pressed" from="CanvasLayer/PausePanel/VBoxContainer/ResumeButton" to="." method="_on_resume_pressed"]
 [connection signal="pressed" from="CanvasLayer/PausePanel/VBoxContainer/MenuButton" to="." method="_on_menu_pressed"]
+[connection signal="pressed" from="CanvasLayer/PausePanel/VBoxContainer/CheckpointActions/SaveButton" to="." method="_on_pause_save_pressed"]
+[connection signal="pressed" from="CanvasLayer/PausePanel/VBoxContainer/CheckpointActions/LoadButton" to="." method="_on_pause_load_pressed"]
+[connection signal="pressed" from="CanvasLayer/PausePanel/VBoxContainer/RecoveryActions/BackupButton" to="." method="_on_pause_backup_pressed"]
+[connection signal="pressed" from="CanvasLayer/PausePanel/VBoxContainer/RecoveryActions/RestartButton" to="." method="_on_pause_restart_pressed"]

@@ -72,6 +72,17 @@ var _marshal_assist_completed: int = 0
 var _marshal_assist_stopped: int = 0
 var _marshal_assist_center_blockers: int = 0
 var _wrong_way_retry_elapsed: float = 0.0
+const STAGE_RETRY_SECONDS: float = 4.0
+const MAX_STAGE_RETRIES: int = 5
+var _stage_retry_message: String = ""
+var _stage_retry_attempts: int = 0
+var _stage_retry_key: String = ""
+var _checkpoint_save_blocked: bool = false
+var _preserve_recovered_backup: bool = false
+var checkpoint_path: String = SaveRepo.DEFAULT_PATH
+var _pause_confirmation: ConfirmationDialog
+var _pause_pending_action: String = ""
+const CONTINUE_META: StringName = &"civic_continue_checkpoint"
 var _checkpoint_load_queue: CivicCheckpointLoadQueue = CheckpointLoadQueue.new()
 
 ## Retire outstanding service authority before the scene's traffic owner
@@ -149,12 +160,14 @@ func _ready() -> void:
     graphics_lod.apply_light_budget(self)
     var pedestrians := DistrictPedestrians.new()
     pedestrians.name = "DistrictPedestrians"
+    pedestrians.process_mode = Node.PROCESS_MODE_PAUSABLE
     add_child(pedestrians)
     if get_node_or_null("Neighborhood/NorthDepotQuarter") != null:
         var crowd := AmbientCrowd.new()
         crowd.name = "CityAmbientCrowd"
         crowd.mobile_budget = OS.has_feature("mobile") or OS.has_feature("web")
         crowd.observer = player
+        crowd.process_mode = Node.PROCESS_MODE_PAUSABLE
         add_child(crowd)
     var junction: Node = get_node_or_null("FourWayJunction")
     if junction != null:
@@ -165,6 +178,7 @@ func _ready() -> void:
             pedestrians.configure_traffic(signals, spawner, reservations)
     var furniture := StreetFurniture.new()
     furniture.name = "StreetFurniture"
+    furniture.process_mode = Node.PROCESS_MODE_PAUSABLE
     add_child(furniture)
     if junction != null:
         var live_signals: CivicTrafficSignalController = junction.get("traffic_signals") as CivicTrafficSignalController
@@ -201,6 +215,7 @@ func _ready() -> void:
     if junction != null:
         _roadworks = Roadworks.new() as CivicRoadworksDetour
         _roadworks.name = "DynamicRoadworks"
+        _roadworks.process_mode = Node.PROCESS_MODE_PAUSABLE
         add_child(_roadworks)
         if _roadworks.configure(junction.get("traffic_spawner") as CivicTrafficSpawner):
             _roadworks.changed.connect(_on_interaction_message)
@@ -230,7 +245,16 @@ func _ready() -> void:
     district_finale.continue_selected.connect(_on_finale_continue)
     district_finale.replay_selected.connect(_on_finale_replay)
     district_finale.review_selected.connect(_present_campaign_finale)
+    _setup_pause_actions()
     _refresh_mission_guide()
+    # Continue is a one-time exact verified document selected by the menu.
+    # Never reread a newer file during the fresh scene's first physics tick.
+    if get_tree().has_meta(CONTINUE_META):
+        var chosen: Variant = get_tree().get_meta(CONTINUE_META)
+        get_tree().remove_meta(CONTINUE_META)
+        if chosen is Dictionary:
+            _checkpoint_load_queue.request(chosen)
+            _on_interaction_message("Checking saved progress on the next physics tick...")
     print("CIVIC_CHAOS_MAIN_READY")
 
 func _setup_riverfront_habits() -> void:
@@ -240,6 +264,7 @@ func _setup_riverfront_habits() -> void:
         return
     riverfront_habits = RiverfrontHabits.new() as CivicRiverfrontHabits
     riverfront_habits.name = "RiverfrontHabits"
+    riverfront_habits.process_mode = Node.PROCESS_MODE_PAUSABLE
     add_child(riverfront_habits)
     if riverfront_habits.configure(player, gameplay_session, park, mall):
         riverfront_habits.feedback_changed.connect(_on_interaction_message)
@@ -279,9 +304,11 @@ func _setup_riverfront_driving() -> void:
     bike.position = spawn.global_position
     bike.rotation.y = PI * 0.5
     bike.add_to_group("civic_rideable_bikes")
+    bike.process_mode = Node.PROCESS_MODE_PAUSABLE
     add_child(bike)
     riverfront_driving = RiverfrontDriving.new() as CivicRiverfrontDriving
     riverfront_driving.name = "RiverfrontDriving"
+    riverfront_driving.process_mode = Node.PROCESS_MODE_PAUSABLE
     add_child(riverfront_driving)
     var fleet := get_node_or_null("FourWayJunction")
     var spawner := fleet.get("traffic_spawner") as CivicTrafficSpawner if fleet != null else null
@@ -295,6 +322,7 @@ func _spawn_rideable_bikes() -> void:
         bike.position = Vector3(6.6, 0.16, -24.0) if index == 0 else Vector3(-6.6, 0.16, 33.0)
         bike.rotation.y = -PI * 0.5
         bike.add_to_group("civic_rideable_bikes")
+        bike.process_mode = Node.PROCESS_MODE_PAUSABLE
         add_child(bike)
 
 func _spawn_pilot_car() -> void:
@@ -304,12 +332,14 @@ func _spawn_pilot_car() -> void:
     car.name = "PilotPracticeCar"
     car.position = Vector3(-20.7,0.085,6.4)
     car.rotation.y = PI * 0.5
+    car.process_mode = Node.PROCESS_MODE_PAUSABLE
     add_child(car)
     var bike := RideableBike.new() as CivicRideableBike
     bike.name = "PilotPracticeBike"
     bike.position = Vector3(-8.5,0.16,5.95)
     bike.rotation.y = PI * 0.5
     bike.add_to_group("civic_rideable_bikes")
+    bike.process_mode = Node.PROCESS_MODE_PAUSABLE
     add_child(bike)
 
 func _create_traffic_marshal_station() -> void:
@@ -329,7 +359,7 @@ func _set_traffic_marshal_sign(message: String) -> void:
             sign.text = message
 
 func _on_traffic_marshal_activated(actor: Node) -> void:
-    if actor != player or gameplay_session == null or not is_instance_valid(_marshal_post):
+    if get_tree().paused or (incident_card != null and incident_card.is_open()) or actor != player or gameplay_session == null or not is_instance_valid(_marshal_post):
         return
     if player.global_position.distance_to(_marshal_post.global_position) > 3.5:
         _on_interaction_message("Move closer to the Traffic Marshal post.")
@@ -480,7 +510,17 @@ func _update_traffic_marshal_assist() -> void:
         _on_interaction_message("Traffic Marshal: No verified queue recovery yet. No reward awarded; inspect the blocker and retry.")
 
 func _unhandled_key_input(event: InputEvent) -> void:
-    if not event.pressed or event.echo or (district_finale != null and district_finale.is_open()):
+    if not event.pressed or event.echo or (district_finale != null and district_finale.is_open()) or (_pause_confirmation != null and _pause_confirmation.visible):
+        return
+    # MAP/CALLS own the pause until their own close action. F1 cannot
+    # accidentally unpause the city or reveal another menu behind them.
+    if _map_open or _dispatch_open:
+        if event.is_action_pressed("pause_game"):
+            if _map_open:
+                _on_city_map_toggle()
+            else:
+                _on_dispatch_toggle()
+        get_viewport().set_input_as_handled()
         return
     if _marshal_panel != null and _marshal_panel.is_open():
         if event is InputEventKey and (event as InputEventKey).keycode == KEY_ESCAPE:
@@ -505,34 +545,39 @@ func _unhandled_key_input(event: InputEvent) -> void:
             incident_card.dismiss()
         _queue_gameplay_checkpoint_load()
     elif event.is_action_pressed("restart_game"):
-        lifecycle.restart_game()
+        _request_pause_action("restart")
     elif event.is_action_pressed("return_to_menu"):
-        lifecycle.return_to_menu()
+        _request_pause_action("menu")
 
 ## Input and guide callbacks are not guaranteed to run with an unlocked
 ## PhysicsDirectSpaceState3D. Snapshot the document once at request time,
 ## then stage cars/walkers only on this node's next physics tick.
-func _queue_gameplay_checkpoint_load() -> bool:
+func _queue_gameplay_checkpoint_load(use_backup: bool = false) -> bool:
     if _checkpoint_load_queue.has_pending():
         _on_interaction_message("A checkpoint load is already queued.")
         return false
-    var chosen: Dictionary = SaveRepo.read_save_detail()
+    var chosen: Dictionary = SaveRepo.read_backup_detail(checkpoint_path) if use_backup else SaveRepo.read_save_detail(checkpoint_path)
     if not _checkpoint_load_queue.request(chosen):
         return false
-    _on_interaction_message("Checking checkpoint on the next physics tick...")
+    _on_interaction_message("Checking previous backup on the next physics tick..." if use_backup else "Checking checkpoint on the next physics tick...")
     return true
 
 func _physics_process(_delta: float) -> void:
-    if is_instance_valid(_roadworks) and is_instance_valid(_roadworks.traffic):
+    if not get_tree().paused and is_instance_valid(_roadworks) and is_instance_valid(_roadworks.traffic):
         _roadworks.advance_to(_roadworks.traffic.current_tick)
     if not _checkpoint_load_queue.has_pending():
         return
     var chosen: Dictionary = _checkpoint_load_queue.consume()
     _load_gameplay_checkpoint(chosen)
+    if pause_panel.visible:
+        _refresh_pause_actions()
 
 ## GAME-014: F5/F9 saves one coherent player+civic+wrong-way document.
 ## Restore is preflighted before the live game world is changed.
 func _save_gameplay_checkpoint() -> bool:
+    if _checkpoint_save_blocked or _checkpoint_load_queue.has_pending():
+        _on_interaction_message("Checkpoint not saved: a pending or rejected restore needs recovery. Load a valid checkpoint or restart first.")
+        return false
     # VEHICLE-RIDE-01 does not alter the existing atomic save schema.
     # A rider must park before saving until vehicle ownership has a
     # dedicated serialized checkpoint, rather than writing a phantom bike.
@@ -606,7 +651,10 @@ func _save_gameplay_checkpoint() -> bool:
         _on_interaction_message("Checkpoint refused: unsafe or inconsistent traffic world state")
         return false
     payload["world_checkpoint"] = world_state
-    return lifecycle.save_player(player, "", payload)
+    var saved_ok: bool = lifecycle.save_player(player, checkpoint_path, payload, _preserve_recovered_backup)
+    if saved_ok:
+        _preserve_recovered_backup = false
+    return saved_ok
 
 ## Reject malformed but otherwise checksum-valid nested records before any
 ## branch reads `.get()` or passes data to mission/resource validators.
@@ -668,11 +716,14 @@ func _load_gameplay_checkpoint(selected: Variant = null) -> bool:
         return false
     # F9 and mission-guide callers supply the already-read document. Never
     # select a newer file based on whether that document happens to be empty.
-    var checkpoint: Dictionary = checkpoint_selected_document(selected)
+    var checkpoint: Dictionary = SaveRepo.read_save_detail(checkpoint_path) if selected == null else checkpoint_selected_document(selected)
     var saved: Dictionary = checkpoint.get("data", {})
     if saved.is_empty():
         _on_interaction_message("No valid checkpoint found")
         return false
+    # A checksum-valid generation can still fail semantic/physical restore.
+    # Preserve it on disk until a complete load or explicit level restart.
+    _checkpoint_save_blocked = true
     if not lifecycle.can_load_player_snapshot(player, saved):
         _on_interaction_message("Checkpoint rejected: player cannot safely accept this save")
         return false
@@ -685,7 +736,12 @@ func _load_gameplay_checkpoint(selected: Variant = null) -> bool:
         if is_instance_valid(wrong_way_world) or is_instance_valid(parking_world) or is_instance_valid(cleanup_world):
             _on_interaction_message("Old player-only save cannot replace an active civic incident")
             return false
-        return lifecycle.load_player_snapshot(player, saved)
+        var legacy_ok: bool = lifecycle.restore_player_snapshot_now(player, saved)
+        if legacy_ok:
+            _checkpoint_save_blocked = false
+            _preserve_recovered_backup = str(checkpoint.get("source", "")) == "backup"
+            _clear_stage_retry()
+        return legacy_ok
     var civic: Variant = saved["civic_session"]
     if gameplay_session == null or not gameplay_session.can_restore(civic):
         _on_interaction_message("Checkpoint rejected: invalid civic session")
@@ -765,6 +821,11 @@ func _load_gameplay_checkpoint(selected: Variant = null) -> bool:
     if has_world and (junction == null or pedestrian_world == null or not bool(junction.call("checkpoint_valid", saved["world_checkpoint"], pedestrian_world))):
         _on_interaction_message("Checkpoint rejected: corrupted or incompatible city simulation")
         return false
+    # Capture the original world before any checkpoint actors are staged.
+    # Wrong-way prepare_restore registers road users/closures immediately.
+    var old_world_state: Dictionary = {}
+    if has_world:
+        old_world_state = junction.call("checkpoint_state", pedestrian_world)
     var restored_world: CivicWrongWayLiveMission = wrong_way_world
     var newly_prepared: bool = false
     if has_live and not is_instance_valid(restored_world):
@@ -772,7 +833,7 @@ func _load_gameplay_checkpoint(selected: Variant = null) -> bool:
         restored_world.name = "WrongWayLiveMission"
         add_child(restored_world)
         if not restored_world.prepare_restore(self, player, graph, gameplay_session, spawner):
-            restored_world.queue_free()
+            _retire_staged_actor(restored_world)
             _on_interaction_message("Checkpoint deferred: can't safely reconstruct road vehicles")
             return false
         newly_prepared = true
@@ -783,9 +844,9 @@ func _load_gameplay_checkpoint(selected: Variant = null) -> bool:
         restored_parking.name = "IllegalParkingMission"
         add_child(restored_parking)
         if not restored_parking.prepare_restore(self, player, gameplay_session):
-            restored_parking.queue_free()
+            _retire_staged_actor(restored_parking)
             if newly_prepared:
-                restored_world.queue_free()
+                _retire_staged_actor(restored_world)
             _on_interaction_message("Checkpoint deferred: parking vehicle space is occupied")
             return false
         newly_prepared_parking = true
@@ -796,11 +857,11 @@ func _load_gameplay_checkpoint(selected: Variant = null) -> bool:
         restored_cleanup.name = "MarketCleanupMission"
         add_child(restored_cleanup)
         if not restored_cleanup.prepare_restore(self, player, gameplay_session):
-            restored_cleanup.queue_free()
+            _retire_staged_actor(restored_cleanup)
             if newly_prepared_parking:
-                restored_parking.queue_free()
+                _retire_staged_actor(restored_parking)
             if newly_prepared:
-                restored_world.queue_free()
+                _retire_staged_actor(restored_world)
             _on_interaction_message("Checkpoint deferred: cannot stage market cleanup props")
             return false
         newly_prepared_cleanup = true
@@ -811,65 +872,62 @@ func _load_gameplay_checkpoint(selected: Variant = null) -> bool:
     if junction != null:
         background_director = junction.get("simulation") as Node
     var restore_guard: CivicCheckpointTransaction = CheckpointTransaction.new()
-    if not restore_guard.begin([gameplay_session, restored_world, restored_parking, restored_cleanup, background_director, pedestrian_world]):
+    if not restore_guard.begin([gameplay_session, restored_world, restored_parking, restored_cleanup, free_roam_world, background_director, pedestrian_world]):
         return false
-    var old_world_state: Dictionary = {}
-    if has_world:
-        old_world_state = junction.call("checkpoint_state", pedestrian_world)
     var old_civic: Dictionary = gameplay_session.snapshot()
     var old_live: Dictionary = wrong_way_world.snapshot() if is_instance_valid(wrong_way_world) else {}
     var old_parking: Dictionary = parking_world.snapshot() if is_instance_valid(parking_world) else {}
     var old_cleanup: Dictionary = cleanup_world.snapshot() if is_instance_valid(cleanup_world) else {}
     if not gameplay_session.restore(civic):
         if newly_prepared:
-            restored_world.queue_free()
+            _retire_staged_actor(restored_world)
         if newly_prepared_parking:
-            restored_parking.queue_free()
+            _retire_staged_actor(restored_parking)
         if newly_prepared_cleanup:
-            restored_cleanup.queue_free()
+            _retire_staged_actor(restored_cleanup)
         restore_guard.finish()
         _on_interaction_message("Checkpoint rejected: civic restore failed")
         return false
     if has_live and not restored_world.restore(saved["wrong_way_checkpoint"]):
         gameplay_session.restore(old_civic)
         if newly_prepared:
-            restored_world.queue_free()
+            _retire_staged_actor(restored_world)
         elif is_instance_valid(wrong_way_world):
             wrong_way_world.restore(old_live)
         if newly_prepared_parking:
-            restored_parking.queue_free()
+            _retire_staged_actor(restored_parking)
         if newly_prepared_cleanup:
-            restored_cleanup.queue_free()
+            _retire_staged_actor(restored_cleanup)
         restore_guard.finish()
         _on_interaction_message("Checkpoint rejected: wrong-way world could not be rebuilt")
         return false
     if has_parking and not restored_parking.restore(saved["parking_checkpoint"]):
         gameplay_session.restore(old_civic)
         if newly_prepared:
-            restored_world.queue_free()
+            _retire_staged_actor(restored_world)
         elif is_instance_valid(wrong_way_world):
             wrong_way_world.restore(old_live)
         if newly_prepared_parking:
-            restored_parking.queue_free()
+            _retire_staged_actor(restored_parking)
         elif is_instance_valid(parking_world):
             parking_world.restore(old_parking)
         if newly_prepared_cleanup:
-            restored_cleanup.queue_free()
+            _retire_staged_actor(restored_cleanup)
         restore_guard.finish()
         _on_interaction_message("Checkpoint rejected: parked vehicle or pedestrian could not be reconstructed")
         return false
     if has_cleanup and not restored_cleanup.restore(saved["cleanup_checkpoint"]):
         gameplay_session.restore(old_civic)
         if newly_prepared:
-            restored_world.queue_free()
+            _retire_staged_actor(restored_world)
         elif is_instance_valid(wrong_way_world):
             wrong_way_world.restore(old_live)
         if newly_prepared_parking:
-            restored_parking.queue_free()
+            _retire_staged_actor(restored_parking)
         elif is_instance_valid(parking_world):
             parking_world.restore(old_parking)
         if newly_prepared_cleanup:
-            restored_cleanup.queue_free()
+            _retire_staged_actor(restored_cleanup)
         elif is_instance_valid(cleanup_world):
             cleanup_world.restore(old_cleanup)
         restore_guard.finish()
@@ -881,40 +939,53 @@ func _load_gameplay_checkpoint(selected: Variant = null) -> bool:
     if has_world and not bool(junction.call("restore_checkpoint", saved["world_checkpoint"], pedestrian_world)):
         gameplay_session.restore(old_civic)
         if newly_prepared:
-            restored_world.queue_free()
+            _retire_staged_actor(restored_world)
         elif is_instance_valid(wrong_way_world):
             wrong_way_world.restore(old_live)
         if newly_prepared_parking:
-            restored_parking.queue_free()
+            _retire_staged_actor(restored_parking)
         elif is_instance_valid(parking_world):
             parking_world.restore(old_parking)
         if newly_prepared_cleanup:
-            restored_cleanup.queue_free()
+            _retire_staged_actor(restored_cleanup)
         elif is_instance_valid(cleanup_world):
             cleanup_world.restore(old_cleanup)
         restore_guard.finish()
         _on_interaction_message("Checkpoint rejected: background vehicles or pedestrians cannot be staged safely")
         return false
-    # This method is running on the physics tick. Validate and place the
-    # player against the newly restored physical world *before* accepting
-    # the checkpoint; failure takes the existing civic/world rollback path.
-    if not lifecycle.restore_player_snapshot_now(player, saved):
-        gameplay_session.restore(old_civic)
+    # All fallible Free Roam/exploration staging must finish before the
+    # player is moved or the restored stage is published as successful.
+    var acknowledged: bool = bool(saved["campaign_checkpoint"]["finale_acknowledged"]) if has_finale else false
+    var roam_stage: Dictionary = _prepare_free_roam_restore(saved, acknowledged)
+    var roam_ok: bool = not roam_stage.is_empty()
+    var player_ok: bool = false
+    if roam_ok:
+        player_ok = lifecycle.restore_player_snapshot_now(player, saved)
+    if not roam_ok or not player_ok:
+        _discard_free_roam_restore(roam_stage)
+        var rollback_ok: bool = gameplay_session.restore(old_civic)
         if newly_prepared:
-            restored_world.queue_free()
+            _retire_staged_actor(restored_world)
         elif is_instance_valid(wrong_way_world):
-            wrong_way_world.restore(old_live)
+            rollback_ok = wrong_way_world.restore(old_live) and rollback_ok
         if newly_prepared_parking:
-            restored_parking.queue_free()
+            _retire_staged_actor(restored_parking)
         elif is_instance_valid(parking_world):
-            parking_world.restore(old_parking)
+            rollback_ok = parking_world.restore(old_parking) and rollback_ok
         if newly_prepared_cleanup:
-            restored_cleanup.queue_free()
+            _retire_staged_actor(restored_cleanup)
         elif is_instance_valid(cleanup_world):
-            cleanup_world.restore(old_cleanup)
-        if has_world and not bool(junction.call("restore_checkpoint", old_world_state, pedestrian_world)):
-            push_warning("Checkpoint rollback could not restore previous background world")
+            rollback_ok = cleanup_world.restore(old_cleanup) and rollback_ok
+        if has_world:
+            rollback_ok = bool(junction.call("restore_checkpoint", old_world_state, pedestrian_world)) and rollback_ok
         restore_guard.finish()
+        if not rollback_ok:
+            _on_interaction_message("Checkpoint rejected; previous world rollback could not be confirmed. Load a valid backup or restart. Saving is blocked.")
+        elif not roam_ok:
+            _on_interaction_message("Checkpoint rejected: Free Roam site or exploration could not be staged. Previous progress retained. Load a valid backup or retry.")
+        else:
+            _on_interaction_message("Saved position unsafe; previous progress retained. Load a valid backup or retry.")
+        _refresh_mission_guide()
         return false
     if newly_prepared_parking:
         parking_world = restored_parking
@@ -925,26 +996,24 @@ func _load_gameplay_checkpoint(selected: Variant = null) -> bool:
     if newly_prepared:
         wrong_way_world = restored_world
         _connect_wrong_way_signals(restored_world)
-    restore_guard.finish()
     free_roam_unlocked = has_cleanup and is_instance_valid(restored_cleanup) and restored_cleanup.finished and _campaign_ready()
+    _finale_acknowledged = acknowledged
+    _sync_living_city_npcs()
+    _publish_free_roam_restore(roam_stage)
+    restore_guard.finish()
+    _checkpoint_save_blocked = false
+    _preserve_recovered_backup = str(checkpoint.get("source", "")) == "backup"
+    _clear_stage_retry()
     if is_instance_valid(_active_call_service):
         _active_call_service.retire()
         _active_call_service = null
     if dispatch_board != null:
-        dispatch_board.set_available(false)
         _dispatch_open = false
-    _sync_living_city_npcs()
-    _finale_acknowledged = bool(saved["campaign_checkpoint"]["finale_acknowledged"]) if has_finale else false
+        dispatch_board.set_available(free_roam_unlocked and _finale_acknowledged and is_instance_valid(free_roam_world))
+        if is_instance_valid(free_roam_world):
+            dispatch_board.update_feed(free_roam_world.dispatch_state())
     if district_finale != null:
         district_finale.set_unlocked(free_roam_unlocked)
-    if free_roam_unlocked and _finale_acknowledged:
-        _start_free_roam_events(saved.get("free_roam_checkpoint", {}))
-        if is_instance_valid(exploration_world):
-            if has_exploration:
-                if not exploration_world.restore_checkpoint(saved["exploration_checkpoint"]):
-                    push_warning("Validated exploration record was not restored")
-            else:
-                exploration_world.restore_checkpoint({"schema_version": 1, "visited_ids": []})
     if free_roam_unlocked and not _finale_acknowledged:
         call_deferred("_present_campaign_finale")
     if has_parking and not has_cleanup and is_instance_valid(restored_parking) and restored_parking.finished:
@@ -969,6 +1038,98 @@ func _load_gameplay_checkpoint(selected: Variant = null) -> bool:
     _refresh_mission_guide()
     return true
 
+func _retire_staged_actor(actor: Node) -> void:
+    if not is_instance_valid(actor):
+        return
+    if actor.get_parent() != null:
+        actor.get_parent().remove_child(actor)
+    actor.queue_free()
+
+## New or existing roaming actors are not published until both their
+## checkpoint and the player's physical destination have been accepted.
+func _prepare_free_roam_restore(saved: Dictionary, acknowledged: bool) -> Dictionary:
+    if not acknowledged:
+        return {"needed": false}
+    var stage: Dictionary = {"needed": true, "new_world": false, "new_exploration": false,
+        "prepared": {}, "exploration_changed": false}
+    var roaming: CivicFreeRoamEvents = free_roam_world
+    if not is_instance_valid(roaming):
+        roaming = FreeRoamEvents.new() as CivicFreeRoamEvents
+        roaming.name = "FreeRoamEvents"
+        add_child(roaming)
+        stage["new_world"] = true
+        stage["world"] = roaming
+        if not roaming.configure(player, gameplay_session):
+            _discard_free_roam_restore(stage)
+            return {}
+        roaming.set_physics_process(false)
+    stage["world"] = roaming
+    if saved.has("free_roam_checkpoint"):
+        var prepared: Dictionary = roaming.prepare_checkpoint_restore(saved["free_roam_checkpoint"])
+        if prepared.is_empty():
+            _discard_free_roam_restore(stage)
+            return {}
+        stage["prepared"] = prepared
+    var exploration: CivicLivingCityExploration = exploration_world
+    if not is_instance_valid(exploration):
+        exploration = LivingExploration.new() as CivicLivingCityExploration
+        exploration.name = "LivingCityExploration"
+        exploration.process_mode = Node.PROCESS_MODE_PAUSABLE
+        add_child(exploration)
+        stage["new_exploration"] = true
+        stage["exploration"] = exploration
+        if not exploration.configure(player):
+            _discard_free_roam_restore(stage)
+            return {}
+    stage["exploration"] = exploration
+    stage["previous_exploration"] = exploration.checkpoint_state()
+    var desired: Variant = saved.get("exploration_checkpoint", {"schema_version": 1, "visited_ids": []})
+    if not exploration.restore_checkpoint(desired):
+        _discard_free_roam_restore(stage)
+        return {}
+    stage["exploration_changed"] = true
+    return stage
+
+func _discard_free_roam_restore(stage: Dictionary) -> void:
+    if not bool(stage.get("needed", false)):
+        return
+    var roaming: CivicFreeRoamEvents = stage.get("world") as CivicFreeRoamEvents
+    if is_instance_valid(roaming):
+        roaming.discard_checkpoint_restore(stage.get("prepared", {}))
+        if bool(stage.get("new_world", false)):
+            _retire_staged_actor(roaming)
+    var exploration: CivicLivingCityExploration = stage.get("exploration") as CivicLivingCityExploration
+    if is_instance_valid(exploration):
+        if bool(stage.get("new_exploration", false)):
+            _retire_staged_actor(exploration)
+        elif bool(stage.get("exploration_changed", false)):
+            exploration.restore_checkpoint(stage["previous_exploration"])
+    stage.clear()
+
+func _publish_free_roam_restore(stage: Dictionary) -> void:
+    if not bool(stage.get("needed", false)):
+        return
+    var roaming: CivicFreeRoamEvents = stage["world"] as CivicFreeRoamEvents
+    var exploration: CivicLivingCityExploration = stage["exploration"] as CivicLivingCityExploration
+    if bool(stage.get("new_world", false)):
+        free_roam_world = roaming
+        _connect_free_roam_signals(roaming)
+    if bool(stage.get("new_exploration", false)):
+        exploration_world = exploration
+        exploration.zone_discovered.connect(_on_living_city_zone_discovered)
+    var prepared: Dictionary = stage["prepared"]
+    if not prepared.is_empty():
+        roaming.commit_checkpoint_restore(prepared)
+    if bool(stage.get("new_world", false)):
+        roaming.set_physics_process(true)
+    stage.clear()
+
+func _connect_free_roam_signals(world: CivicFreeRoamEvents) -> void:
+    world.incident_card_requested.connect(_on_free_roam_card_requested)
+    world.feedback_changed.connect(_on_interaction_message)
+    world.incident_resolved.connect(_on_free_roam_event_resolved)
+    world.npc_reaction_requested.connect(_on_free_roam_npc_reaction)
+
 func _connect_wrong_way_signals(live: CivicWrongWayLiveMission) -> void:
     if not live.incident_card_requested.is_connected(_on_wrong_way_card_requested):
         live.incident_card_requested.connect(_on_wrong_way_card_requested)
@@ -982,25 +1143,74 @@ func _connect_wrong_way_signals(live: CivicWrongWayLiveMission) -> void:
 func _on_footpath_tutorial_completed() -> void:
     call_deferred("_start_wrong_way_mission")
 
+func _pending_story_stage() -> String:
+    if gameplay_session == null or not gameplay_session.finished:
+        return ""
+    if not is_instance_valid(wrong_way_world):
+        return "wrong_way"
+    if wrong_way_world.finished and not is_instance_valid(parking_world):
+        return "parking"
+    if is_instance_valid(parking_world) and parking_world.finished and not is_instance_valid(cleanup_world):
+        return "cleanup"
+    return ""
+
+func _retire_failed_stage(actor: Node, before: Dictionary, stage: String, reason: String) -> void:
+    # Detach staged nodes immediately (including wrong-way traffic authority)
+    # before a later retry can observe failed actors or orphaned registrations.
+    if is_instance_valid(actor):
+        if actor.get_parent() != null:
+            actor.get_parent().remove_child(actor)
+        actor.queue_free()
+    if gameplay_session == null or not gameplay_session.restore(before):
+        _checkpoint_save_blocked = true
+        _stage_retry_attempts = MAX_STAGE_RETRIES
+        _stage_retry_message = "Mission rollback could not be confirmed. Reload a checkpoint or restart; saving is blocked."
+    else:
+        if _stage_retry_key != stage:
+            _stage_retry_attempts = 0
+        _stage_retry_key = stage
+        _stage_retry_attempts += 1
+        _wrong_way_retry_elapsed = 0.0
+        _stage_retry_message = reason + (" Move clear; retrying shortly." if _stage_retry_attempts < MAX_STAGE_RETRIES else " Automatic retries paused. Use Retry staging, reload or restart.")
+    _on_interaction_message(_stage_retry_message)
+    _refresh_mission_guide()
+
+func _clear_stage_retry() -> void:
+    _stage_retry_key = ""
+    _stage_retry_attempts = 0
+    _stage_retry_message = ""
+    _wrong_way_retry_elapsed = 0.0
+
+func _try_pending_story_stage() -> void:
+    if get_tree().paused or _checkpoint_save_blocked or _stage_retry_attempts >= MAX_STAGE_RETRIES:
+        return
+    match _pending_story_stage():
+        "wrong_way": _start_wrong_way_mission()
+        "parking": _start_illegal_parking_mission()
+        "cleanup": _start_market_cleanup_mission()
+
 func _start_wrong_way_mission() -> void:
-    if is_instance_valid(wrong_way_world) or gameplay_session == null:
+    if get_tree().paused:
+        return
+    if _checkpoint_save_blocked or is_instance_valid(wrong_way_world) or gameplay_session == null:
         return
     var junction: Node = get_node_or_null("FourWayJunction")
     if junction == null:
-        push_warning("Wrong-way mission not started: junction missing")
+        _retire_failed_stage(null, gameplay_session.snapshot(), "wrong_way", "Wrong-way staging delayed: junction unavailable.")
         return
     var graph: CivicRoadGraph = junction.get("road_graph") as CivicRoadGraph
     if graph == null:
-        push_warning("Wrong-way mission not started: city lane graph unavailable")
+        _retire_failed_stage(null, gameplay_session.snapshot(), "wrong_way", "Wrong-way staging delayed: road graph unavailable.")
         return
+    var before: Dictionary = gameplay_session.snapshot()
     var live: CivicWrongWayLiveMission = WrongWayLiveMission.new() as CivicWrongWayLiveMission
     live.name = "WrongWayLiveMission"
     add_child(live)
     var traffic_system: CivicTrafficSpawner = junction.get("traffic_spawner") as CivicTrafficSpawner
     if not live.configure(self, player, graph, gameplay_session, traffic_system):
-        live.queue_free()
-        push_warning("Wrong-way mission could not stage a clear, safe road scenario")
+        _retire_failed_stage(live, before, "wrong_way", "Wrong-way mission could not stage a clear, safe road scenario.")
         return
+    _clear_stage_retry()
     wrong_way_world = live
     _connect_wrong_way_signals(live)
     _on_interaction_message("NEW MISSION: Wrong Way, Wrong Day. Follow the west road to the yellow report post.")
@@ -1012,15 +1222,18 @@ func _on_wrong_way_mission_completed() -> void:
     call_deferred("_start_illegal_parking_mission")
 
 func _start_illegal_parking_mission() -> void:
-    if is_instance_valid(parking_world) or gameplay_session == null or not is_instance_valid(wrong_way_world) or not wrong_way_world.finished:
+    if get_tree().paused:
         return
+    if _checkpoint_save_blocked or is_instance_valid(parking_world) or gameplay_session == null or not is_instance_valid(wrong_way_world) or not wrong_way_world.finished:
+        return
+    var before: Dictionary = gameplay_session.snapshot()
     var live: CivicIllegalParkingMission = ParkingMission.new() as CivicIllegalParkingMission
     live.name = "IllegalParkingMission"
     add_child(live)
     if not live.configure(self, player, gameplay_session):
-        live.queue_free()
-        push_warning("Illegal parking could not be staged safely")
+        _retire_failed_stage(live, before, "parking", "Illegal parking could not be staged safely.")
         return
+    _clear_stage_retry()
     parking_world = live
     _connect_parking_signals(live)
     _on_interaction_message("NEW MISSION: Footpath First. Watch the pedestrian and talk to the nearby car owner.")
@@ -1040,15 +1253,18 @@ func _on_parking_mission_completed() -> void:
     call_deferred("_start_market_cleanup_mission")
 
 func _start_market_cleanup_mission() -> void:
-    if is_instance_valid(cleanup_world) or gameplay_session == null or not is_instance_valid(parking_world) or not parking_world.finished:
+    if get_tree().paused:
         return
+    if _checkpoint_save_blocked or is_instance_valid(cleanup_world) or gameplay_session == null or not is_instance_valid(parking_world) or not parking_world.finished:
+        return
+    var before: Dictionary = gameplay_session.snapshot()
     var cleanup: CivicMarketCleanupMission = CleanupMission.new() as CivicMarketCleanupMission
     cleanup.name = "MarketCleanupMission"
     add_child(cleanup)
     if not cleanup.configure(self, player, gameplay_session):
-        cleanup.queue_free()
-        push_warning("Market Clean-Up could not stage its physical items")
+        _retire_failed_stage(cleanup, before, "cleanup", "Market Clean-Up could not stage its physical items.")
         return
+    _clear_stage_retry()
     cleanup_world = cleanup
     _connect_cleanup_signals(cleanup)
     _on_interaction_message("NEW MISSION: Market Clean-Up Chain. Inspect wrappers and use the limited-capacity green bin.")
@@ -1085,6 +1301,8 @@ func _on_cleanup_mission_completed() -> void:
     call_deferred("_present_campaign_finale")
 
 func _present_campaign_finale() -> void:
+    if _map_open or _dispatch_open or pause_panel.visible or (_marshal_panel != null and _marshal_panel.is_open()):
+        return
     if not free_roam_unlocked or not _campaign_ready() or district_finale == null or district_finale.is_open():
         return
     var report: Dictionary = DistrictCampaign.scorecard(gameplay_session.snapshot(),
@@ -1147,15 +1365,15 @@ func _start_free_roam_events(saved_state: Dictionary = {}) -> void:
             push_warning("Free Roam events could not start; district exploration remains available")
             return
         free_roam_world = world
-        world.incident_card_requested.connect(_on_free_roam_card_requested)
-        world.feedback_changed.connect(_on_interaction_message)
-        world.incident_resolved.connect(_on_free_roam_event_resolved)
-        world.npc_reaction_requested.connect(_on_free_roam_npc_reaction)
+        _connect_free_roam_signals(world)
     if not saved_state.is_empty() and not free_roam_world.restore_checkpoint(saved_state):
-        push_warning("Free Roam event state could not be rehydrated; avoid overwriting the saved checkpoint")
+        _checkpoint_save_blocked = true
+        _on_interaction_message("Free Roam checkpoint could not be restored. Saving is blocked until recovery.")
+        return
     if not is_instance_valid(exploration_world):
         var exploration := LivingExploration.new() as CivicLivingCityExploration
         exploration.name = "LivingCityExploration"
+        exploration.process_mode = Node.PROCESS_MODE_PAUSABLE
         add_child(exploration)
         if exploration.configure(player):
             exploration_world = exploration
@@ -1210,7 +1428,7 @@ func _on_wrong_way_card_requested(state: Dictionary) -> void:
     _show_incident_card(state, wrong_way_world)
 
 func _show_incident_card(state: Dictionary, source: Node) -> void:
-    if get_tree().paused or incident_card == null or incident_card.is_open() or source == null:
+    if get_tree().paused or (_marshal_panel != null and _marshal_panel.is_open()) or incident_card == null or incident_card.is_open() or source == null:
         return
     _card_source = source
     incident_card.present(state)
@@ -1302,6 +1520,12 @@ func _refresh_mission_guide() -> void:
                 " | %ds left" % int(live_call.get("seconds_left", 0)))
             state["target"] = live_call["target"]
             state["has_target"] = true
+    if not _stage_retry_message.is_empty() and not _pending_story_stage().is_empty():
+        state["objective"] = "Preparing the next civic mission."
+        state["has_target"] = false
+        state["recovery_available"] = true
+        state["recovery_reason"] = _stage_retry_message
+        state["retry_stage_available"] = not _checkpoint_save_blocked
     var forward: Vector3 = -player.global_transform.basis.z
     if player.camera != null:
         forward = -player.camera.global_transform.basis.z
@@ -1310,7 +1534,12 @@ func _refresh_mission_guide() -> void:
         city_map.update_position(player.global_position, -player.global_transform.basis.z, state)
 
 func _on_mission_recovery_action(action: String) -> void:
-    if not is_instance_valid(wrong_way_world) or not wrong_way_world.recovery_help_needed():
+    var pending_stage: bool = not _stage_retry_message.is_empty() and not _pending_story_stage().is_empty()
+    if action == "retry_stage" and pending_stage and not _checkpoint_save_blocked:
+        _clear_stage_retry()
+        call_deferred("_try_pending_story_stage")
+        return
+    if not pending_stage and (not is_instance_valid(wrong_way_world) or not wrong_way_world.recovery_help_needed()):
         return
     match action:
         "reload_checkpoint":
@@ -1338,7 +1567,7 @@ func _on_dispatch_toggle() -> void:
     if dispatch_board == null or not dispatch_board.enabled:
         return
     if not _dispatch_open:
-        if get_tree().paused or _map_open or (incident_card != null and incident_card.is_open()) or (district_finale != null and district_finale.is_open()):
+        if (_marshal_panel != null and _marshal_panel.is_open()) or get_tree().paused or _map_open or (incident_card != null and incident_card.is_open()) or (district_finale != null and district_finale.is_open()):
             return
         if not is_instance_valid(free_roam_world):
             return
@@ -1427,6 +1656,7 @@ func _on_dispatch_service_requested() -> void:
     var kind: String = str(free_roam_world.active_event.get("kind", ""))
     var service: CivicCallServiceResponse = CallServiceResponse.new() as CivicCallServiceResponse
     service.name = "MunicipalCallService"
+    service.process_mode = Node.PROCESS_MODE_PAUSABLE
     add_child(service)
     if not service.configure(graph, call_id, kind, report["target"]):
         service.queue_free()
@@ -1497,7 +1727,7 @@ func _on_dispatch_route_requested() -> void:
 ## controls while browsing, then resume at the exact same player position.
 func _on_city_map_toggle() -> void:
     if not _map_open:
-        if get_tree().paused or _dispatch_open or (incident_card != null and incident_card.is_open()) or (district_finale != null and district_finale.is_open()):
+        if (_marshal_panel != null and _marshal_panel.is_open()) or get_tree().paused or _dispatch_open or (incident_card != null and incident_card.is_open()) or (district_finale != null and district_finale.is_open()):
             return
         _cancel_mobile_input()
         _map_open = true
@@ -1529,20 +1759,31 @@ func _on_mobile_interact_requested() -> void:
         player.try_interact()
 
 func _toggle_pause() -> void:
+    if _map_open or _dispatch_open or (_marshal_panel != null and _marshal_panel.is_open()) or (_pause_confirmation != null and _pause_confirmation.visible):
+        return
     if district_finale != null and district_finale.is_open():
         return
     if incident_card != null and incident_card.is_open():
         incident_card.dismiss()
+    if get_tree().paused and not pause_panel.visible:
+        return
     _cancel_mobile_input()
     lifecycle.set_paused(not get_tree().paused)
     _set_mobile_controls_visible(not get_tree().paused)
     pause_panel.visible = get_tree().paused
+    if pause_panel.visible:
+        _refresh_pause_actions()
+        var resume := pause_panel.get_node_or_null("VBoxContainer/ResumeButton") as Button
+        if resume != null:
+            resume.grab_focus()
     if civic_hud != null:
         civic_hud.visible = not get_tree().paused
     if mission_guide != null:
         mission_guide.visible = not get_tree().paused
 
 func _on_resume_pressed() -> void:
+    if (_pause_confirmation != null and _pause_confirmation.visible) or not pause_panel.visible or _map_open or _dispatch_open or (district_finale != null and district_finale.is_open()):
+        return
     _cancel_mobile_input()
     lifecycle.set_paused(false)
     _set_mobile_controls_visible(true)
@@ -1552,27 +1793,99 @@ func _on_resume_pressed() -> void:
     if mission_guide != null:
         mission_guide.visible = true
 
+func _setup_pause_actions() -> void:
+    _pause_confirmation = ConfirmationDialog.new()
+    _pause_confirmation.name = "PauseConfirmation"
+    _pause_confirmation.process_mode = Node.PROCESS_MODE_ALWAYS
+    _pause_confirmation.confirmed.connect(_confirm_pause_action)
+    _pause_confirmation.canceled.connect(func() -> void: _pause_pending_action = "")
+    add_child(_pause_confirmation)
+
+func _refresh_pause_actions() -> void:
+    var load_button := pause_panel.get_node_or_null("VBoxContainer/CheckpointActions/LoadButton") as Button
+    var backup_button := pause_panel.get_node_or_null("VBoxContainer/RecoveryActions/BackupButton") as Button
+    var save_button := pause_panel.get_node_or_null("VBoxContainer/CheckpointActions/SaveButton") as Button
+    if load_button != null:
+        load_button.disabled = not bool(SaveRepo.read_save_detail(checkpoint_path).get("ok", false)) or _checkpoint_load_queue.has_pending()
+    if backup_button != null:
+        backup_button.disabled = not bool(SaveRepo.read_backup_detail(checkpoint_path).get("ok", false)) or _checkpoint_load_queue.has_pending()
+    if save_button != null:
+        save_button.disabled = _checkpoint_save_blocked or _checkpoint_load_queue.has_pending()
+
+func _on_pause_save_pressed() -> void:
+    if pause_panel.visible and not _map_open and not _dispatch_open:
+        _save_gameplay_checkpoint()
+        _refresh_pause_actions()
+
+func _on_pause_load_pressed() -> void:
+    _request_pause_action("load")
+
+func _on_pause_backup_pressed() -> void:
+    _request_pause_action("backup")
+
+func _on_pause_restart_pressed() -> void:
+    _request_pause_action("restart")
+
 func _on_menu_pressed() -> void:
-    lifecycle.return_to_menu()
+    _request_pause_action("menu")
+
+func _request_pause_action(action: String) -> void:
+    if _map_open or _dispatch_open or (_marshal_panel != null and _marshal_panel.is_open()) or (district_finale != null and district_finale.is_open()) or _pause_confirmation == null or _pause_confirmation.visible:
+        return
+    if not pause_panel.visible:
+        if action == "load" or action == "backup" or get_tree().paused:
+            return
+        _toggle_pause()
+    if not pause_panel.visible:
+        return
+    match action:
+        "load":
+            _pause_confirmation.title = "Load checkpoint?"
+            _pause_confirmation.dialog_text = "Replace current unsaved progress with the verified checkpoint?"
+        "backup":
+            _pause_confirmation.title = "Load previous backup?"
+            _pause_confirmation.dialog_text = "Replace unsaved progress with the older verified backup? The primary file stays untouched."
+        "restart":
+            _pause_confirmation.title = "Restart level?"
+            _pause_confirmation.dialog_text = "Restart the city? Unsaved progress will be lost; saved files stay available."
+        "menu":
+            _pause_confirmation.title = "Return to menu?"
+            _pause_confirmation.dialog_text = "Unsaved progress will be lost. Save first if you want to continue later."
+        _:
+            return
+    _pause_pending_action = action
+    _pause_confirmation.popup_centered()
+
+func _confirm_pause_action() -> void:
+    var action: String = _pause_pending_action
+    _pause_pending_action = ""
+    if not pause_panel.visible or _map_open or _dispatch_open:
+        return
+    match action:
+        "load": _queue_gameplay_checkpoint_load()
+        "backup": _queue_gameplay_checkpoint_load(true)
+        "restart": lifecycle.restart_game()
+        "menu": lifecycle.return_to_menu()
+    _refresh_pause_actions()
 
 func _on_interaction_message(message: String) -> void:
     status_label.text = message
+    var pause_status := pause_panel.get_node_or_null("VBoxContainer/PauseStatus") as Label
+    if pause_status != null:
+        pause_status.text = message
     if civic_hud != null:
         var state := civic_hud.current_state()
         state["feedback"] = message
         civic_hud.render_state(state)
 
 func _process(delta: float) -> void:
-    if gameplay_session != null and gameplay_session.finished and not is_instance_valid(wrong_way_world):
+    if get_tree().paused:
+        return
+    if not _checkpoint_save_blocked and not _pending_story_stage().is_empty() and _stage_retry_attempts < MAX_STAGE_RETRIES:
         _wrong_way_retry_elapsed += delta
-        if _wrong_way_retry_elapsed >= 4.0:
+        if _wrong_way_retry_elapsed >= STAGE_RETRY_SECONDS:
             _wrong_way_retry_elapsed = 0.0
-            call_deferred("_start_wrong_way_mission")
-    if is_instance_valid(wrong_way_world) and wrong_way_world.finished and not is_instance_valid(parking_world):
-        _wrong_way_retry_elapsed += delta
-        if _wrong_way_retry_elapsed >= 4.0:
-            _wrong_way_retry_elapsed = 0.0
-            call_deferred("_start_illegal_parking_mission")
+            call_deferred("_try_pending_story_stage")
     _traffic_display_elapsed += delta
     if _traffic_display_elapsed < 0.5 or civic_hud == null:
         return
