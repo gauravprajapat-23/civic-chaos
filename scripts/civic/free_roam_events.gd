@@ -11,12 +11,13 @@ const Target = preload("res://scripts/civic/cleanup_target.gd")
 const Challenges = preload("res://scripts/civic/free_roam_challenges.gd")
 const Progression = preload("res://scripts/civic/volunteer_progression.gd")
 const Improvements = preload("res://scripts/world/neighborhood_improvements.gd")
-const CHECKPOINT_VERSION: int = 2
+const CHECKPOINT_VERSION: int = 3
 const SEED: int = 23077
 const COOLDOWN_TICKS: int = 20
 const LITTER: String = "civic_litter"
 const SIGN: String = "fallen_public_sign"
 const CONE: String = "misplaced_safety_cone"
+const SHELTER_ACCESS: String = Challenges.SHELTER_ACCESS
 const LITTER_GROUND: Vector3 = Vector3(18.5, 0.12, -26.0)
 const LITTER_BIN: Vector3 = Vector3(21.0, 0.10, -28.0)
 const SIGN_GROUND: Vector3 = Vector3(-15.0, 0.12, -25.5)
@@ -33,6 +34,7 @@ var resolved_total: int = 0
 var expired_total: int = 0
 var active_event: Dictionary = {}
 var last_location_id: String = ""
+var last_shelter_site_id: String = ""
 var _current_target: String = ""
 var primary: CivicCleanupTarget
 var receiver: CivicCleanupTarget
@@ -55,7 +57,9 @@ static func new_director() -> CivicEventDirector:
         {"id": SIGN, "cost": 1, "duration": 180, "cooldown": COOLDOWN_TICKS,
             "tags": ["public_space"], "conditions": {"reputation": 0}},
         {"id": CONE, "cost": 1, "duration": 180, "cooldown": COOLDOWN_TICKS,
-            "tags": ["public_space"], "conditions": {"reputation": 0}}
+            "tags": ["public_space"], "conditions": {"reputation": 0}},
+        {"id": SHELTER_ACCESS, "cost": 1, "duration": 180, "cooldown": COOLDOWN_TICKS,
+            "tags": ["public_space"], "conditions": {"reputation": 0, "shelter_ready": 1}}
     ]:
         if not value.register_event(entry):
             return null
@@ -97,7 +101,8 @@ func _physics_process(delta: float) -> void:
         _expire_event()
         return
     var previous_instance: int = int(active_event.get("instance", -1))
-    var result: Dictionary = director.advance_to(tick, {"reputation": session.metrics.reputation()})
+    var result: Dictionary = director.advance_to(tick, {"reputation": session.metrics.reputation(),
+        "shelter_ready": 1 if resolved_total >= Challenges.SHELTER_UNLOCK_RECEIPTS and _has_shelter_anchor() else 0})
     if not bool(result.get("ok", false)):
         return
     if previous_instance > 0 and not director.active.has(previous_instance):
@@ -118,7 +123,10 @@ func _start_event(kind: String, instance_id: int) -> bool:
         return false
     if str(director.active[instance_id].get("id", "")) != kind:
         return false
-    var site_id: String = Challenges.choose_site(instance_id, last_location_id, Callable(self, "_site_is_safe"))
+    if kind == SHELTER_ACCESS and (resolved_total < Challenges.SHELTER_UNLOCK_RECEIPTS or not _has_shelter_anchor()):
+        return false
+    var previous_site: String = last_shelter_site_id if kind == SHELTER_ACCESS else last_location_id
+    var site_id: String = Challenges.choose_site(instance_id, previous_site, Callable(self, "_site_is_safe"), kind)
     if site_id.is_empty() or not _stage_targets(kind, site_id):
         return false
     var created: Dictionary = session.incidents.create_incident(
@@ -127,6 +135,8 @@ func _start_event(kind: String, instance_id: int) -> bool:
         _clear_targets()
         return false
     last_location_id = site_id
+    if kind == SHELTER_ACCESS:
+        last_shelter_site_id = site_id
     active_event = {"kind": kind, "instance": instance_id,
         "incident_id": int(created["id"]), "stage": 0, "site_id": site_id,
         "tier": Challenges.tier(instance_id),
@@ -143,6 +153,14 @@ func _site_is_safe(site_id: String, ignore_player_distance: bool = false) -> boo
     var site: Dictionary = Challenges.site(site_id)
     if site.is_empty() or not is_inside_tree():
         return false
+    if Challenges.SHELTER_SITES.has(site_id):
+        if not _has_shelter_anchor():
+            return false
+        # Only initial placement needs a clear corridor. A pending event
+        # with a transient middle-route obstacle remains restorable; final
+        # verification will still refuse it until the path actually clears.
+        if not ignore_player_distance and not _access_route_clear(site):
+            return false
     for key in ["source", "destination"]:
         var location: Vector3 = to_global(site[key])
         if not ignore_player_distance and is_instance_valid(player):
@@ -164,6 +182,49 @@ func _site_is_safe(site_id: String, ignore_player_distance: bool = false) -> boo
             if is_instance_valid(old_target):
                 probe.exclude.append(old_target.get_rid())
         if not get_world_3d().direct_space_state.intersect_shape(probe, 16).is_empty():
+            return false
+    return true
+
+## The only authored shelter is the existing visual identity in the live
+## Main neighborhood. No fake bus service, building, or arbitrary fallback.
+func _has_shelter_anchor() -> bool:
+    var parent := get_parent()
+    var shelter := parent.get_node_or_null("Neighborhood/OldBusStopIdentity") as Node3D if is_instance_valid(parent) else null
+    return is_instance_valid(shelter) and shelter.global_position.is_equal_approx(to_global(Challenges.SHELTER_ANCHOR))
+
+## Both endpoints and the complete measured walking corridor need live
+## support and clearance. Existing static visual/road geometry is pinned
+## to the measured authored sites; moving actors/parked bodies are probed
+## afresh. No receipt for a report if the way is currently obstructed.
+func _access_route_clear(site: Dictionary) -> bool:
+    if not is_inside_tree() or not _has_shelter_anchor() or site.is_empty():
+        return false
+    var a: Vector3 = to_global(site["source"])
+    var b: Vector3 = to_global(site["destination"])
+    var steps: int = maxi(1, ceili(a.distance_to(b) / 0.25))
+    var omitted: Array[RID] = []
+    if player is CollisionObject3D:
+        omitted.append((player as CollisionObject3D).get_rid())
+    for marker in [primary, receiver]:
+        if is_instance_valid(marker):
+            omitted.append(marker.get_rid())
+    var shape := BoxShape3D.new()
+    shape.size = Vector3(1.35, 1.55, 1.35)
+    var probe := PhysicsShapeQueryParameters3D.new()
+    probe.shape = shape
+    probe.collision_mask = 1 | 2 | 4 | 8 | 16 | 32
+    probe.exclude = omitted
+    var state := get_world_3d().direct_space_state
+    for i in range(steps + 1):
+        var at: Vector3 = a.lerp(b, float(i) / float(steps))
+        var ray := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.7, at + Vector3.DOWN * 0.7, 1, omitted)
+        var ground: Dictionary = state.intersect_ray(ray)
+        if ground.is_empty() or (ground["normal"] as Vector3).y < 0.8 or absf((ground["position"] as Vector3).y - at.y) > 0.26:
+            return false
+        # Sweep from just above the verified floor rather than missing
+        # low tripping hazards. A purely visual marker is excluded by RID.
+        probe.transform = Transform3D(Basis.IDENTITY, (ground["position"] as Vector3) + Vector3.UP * 0.86)
+        if not state.intersect_shape(probe, 1).is_empty() or CivicParkedVehicleCheckpoint.actual_actor_overlap(get_parent(), probe.transform, shape.size, omitted):
             return false
     return true
 
@@ -296,11 +357,16 @@ func _clear_targets() -> void:
 
 func _set_carried(value: bool) -> void:
     if is_instance_valid(primary):
-        primary.visible = not value
+        var access: bool = str(active_event.get("kind", "")) == SHELTER_ACCESS
+        primary.visible = access or not value
         primary.collision_layer = 0 if value else 16
+        if access:
+            primary.configure(primary.kind, primary.slot, "INSPECTION RECORDED" if value else str(Challenges.details(SHELTER_ACCESS)["primary_label"]))
 
 func _on_target_activated(actor: Node, kind: String, slot: int) -> void:
     if not _can_interact(actor, kind):
+        if actor == player and str(active_event.get("kind", "")) == SHELTER_ACCESS and _on_foot_for_access():
+            _say("Walk onto the marked shelter inspection point before using it.")
         return
     _current_target = "primary" if slot == 0 else "receiver"
     incident_card_requested.emit(incident_card_state())
@@ -312,14 +378,24 @@ func _actor_for_kind(kind: String) -> CivicCleanupTarget:
         return receiver
     return null
 
+func _on_foot_for_access() -> bool:
+    if not is_instance_valid(player) or not (player is CivicPlayerController):
+        return false
+    var controller := player as CivicPlayerController
+    return controller.is_on_floor() and not is_instance_valid(controller.ridden_bike) and not is_instance_valid(controller.city_car)
+
 func _can_interact(actor: Node, kind: String) -> bool:
     if active_event.is_empty() or session == null or actor != player or player == null:
         return false
     var target: CivicCleanupTarget = _actor_for_kind(kind)
     if not is_instance_valid(target) or not target.visible or target.collision_layer != 16:
         return false
+    var access: bool = str(active_event.get("kind", "")) == SHELTER_ACCESS
+    if access and (not _on_foot_for_access() or tick >= int(active_event.get("deadline_tick", 0))):
+        return false
     var metres: float = player.global_position.distance_to(target.global_position)
-    return metres <= RANGE_M and bool(session.interactions.inspect(
+    var range_m: float = Challenges.SHELTER_MARK_RADIUS if access else RANGE_M
+    return metres <= range_m and bool(session.interactions.inspect(
         int(active_event["incident_id"]), metres).get("ok", false))
 
 func incident_card_state() -> Dictionary:
@@ -351,7 +427,7 @@ func perform_incident_action(actor: Node, action: String) -> bool:
     var stage: int = int(active_event["stage"])
     if action == "inspect" and _current_target == "primary" and stage == 0:
         active_event["stage"] = 1
-        _say("Evidence inspected. Move it safely to the marked destination.")
+        _say("Approach inspected. Record this point, then walk to the separate end marker." if kind == SHELTER_ACCESS else "Evidence inspected. Move it safely to the marked destination.")
         _notify_witness("inspected")
         return true
     var info: Dictionary = Challenges.details(kind)
@@ -361,10 +437,16 @@ func perform_incident_action(actor: Node, action: String) -> bool:
         active_event["stage"] = 2
         _set_carried(true)
         _sync_support_beacon()
-        _say("Collected. Carry it to the %s." % str(info["carry_target"]))
+        if kind == SHELTER_ACCESS:
+            _say("Inspection point recorded. Walk to the end marker to verify the route is clear.")
+        else:
+            _say("Collected. Carry it to the %s." % str(info["carry_target"]))
         _notify_witness("carried")
         return true
     if action == drop_action and _current_target == "receiver" and stage == 2:
+        if kind == SHELTER_ACCESS and not _access_route_clear(Challenges.site(str(active_event["site_id"]), kind)):
+            _say("The marked route is obstructed or unsupported. No credit yet; wait for a clear walking route and retry.")
+            return false
         return _resolve_event()
     return false
 
@@ -376,16 +458,17 @@ func _resolve_event() -> bool:
         return false
     if not director.active.has(instance):
         return false
-    if not session.incidents.transition(id, CivicIncidentManager.INTERVENTION, tick, "player_handled_physical_object"):
-        return false
-    if not session.incidents.transition(id, CivicIncidentManager.RESOLVED, tick, "object_placed_in_safe_destination"):
-        return false
     var kind: String = str(active_event["kind"])
+    var access: bool = kind == SHELTER_ACCESS
+    if not session.incidents.transition(id, CivicIncidentManager.INTERVENTION, tick, "player_checked_shelter_route" if access else "player_handled_physical_object"):
+        return false
+    if not session.incidents.transition(id, CivicIncidentManager.RESOLVED, tick, "two_inspection_points_route_clear" if access else "object_placed_in_safe_destination"):
+        return false
     var changes: Dictionary = Challenges.details(kind)["scores"].duplicate(true)
     if str(active_event["tier"]) == "priority":
         changes["trust"] = int(changes.get("trust", 0)) + 1
     if not session.metrics.apply_outcome(outcome_id, tick,
-            changes, "physical_civic_intervention"):
+            changes, "verified_shelter_access" if access else "physical_civic_intervention"):
         push_error("Free Roam civic metrics rejected a prevalidated physical outcome")
         return false
     director.resolve_instance(instance, tick)
@@ -395,7 +478,7 @@ func _resolve_event() -> bool:
     active_event = {}
     next_spawn_tick = tick + COOLDOWN_TICKS
     _clear_targets()
-    _say("FREE ROAM SUCCESS | Public space improved. Civic activities completed: %d." % resolved_total)
+    _say(("FREE ROAM SUCCESS | Shelter walking route verified. Civic activities completed: %d." if access else "FREE ROAM SUCCESS | Public space improved. Civic activities completed: %d.") % resolved_total)
     incident_resolved.emit(kind)
     return true
 
@@ -493,6 +576,7 @@ func checkpoint_state() -> Dictionary:
         "next_spawn_tick": next_spawn_tick,
         "resolved_total": resolved_total, "expired_total": expired_total,
         "last_location_id": last_location_id,
+        "last_shelter_site_id": last_shelter_site_id,
         "active_event": active_event.duplicate(true),
         "director": director.checkpoint_state() if director != null else {}}
 
@@ -520,16 +604,30 @@ static func checkpoint_valid(raw: Variant, civic: Variant) -> bool:
     if not (data.get("active_event") is Dictionary):
         return false
     var version: int = int(data["schema_version"])
-    if version == CHECKPOINT_VERSION:
+    if version >= 3:
+        if not (data.get("last_shelter_site_id") is String):
+            return false
+        var last_shelter: String = str(data["last_shelter_site_id"])
+        if not last_shelter.is_empty() and not Challenges.SHELTER_SITES.has(last_shelter):
+            return false
+    elif data.has("last_shelter_site_id") and data["last_shelter_site_id"] != "":
+        return false
+    if version >= 2:
         if not (data.get("last_location_id") is String):
             return false
         var last: String = str(data["last_location_id"])
-        if not last.is_empty() and not Challenges.SITES.has(last) and not ["legacy_litter", "legacy_sign"].has(last):
+        if not last.is_empty() and not Challenges.SITES.has(last) and not ["legacy_litter", "legacy_sign"].has(last) and not (version >= 3 and Challenges.SHELTER_SITES.has(last)):
             return false
     var scheduler: CivicEventDirector = new_director()
     if scheduler == null or not scheduler.checkpoint_valid(data.get("director")):
         return false
     var state: Dictionary = data["director"]
+    if version < 3:
+        if state["last_started"].has(SHELTER_ACCESS):
+            return false
+        for item in state["history"]:
+            if str(item.get("id", "")) == SHELTER_ACCESS:
+                return false
     if int(state["current_tick"]) > int(data["tick"]):
         return false
     var live: Dictionary = data["active_event"]
@@ -543,13 +641,15 @@ static func checkpoint_valid(raw: Variant, civic: Variant) -> bool:
         if not _whole(live.get("incident_id"), 1, 1000000000) or not _whole(live.get("stage"), 0, 2):
             return false
         var kind: String = str(live.get("kind", ""))
-        if not Challenges.all_kinds().has(kind) or (version == 1 and kind == CONE) or str(current[0].get("id", "")) != kind:
+        if not Challenges.all_kinds().has(kind) or (version == 1 and kind == CONE) or (kind == SHELTER_ACCESS and (version < 3 or int(data["resolved_total"]) < Challenges.SHELTER_UNLOCK_RECEIPTS)) or str(current[0].get("id", "")) != kind:
             return false
         if int(current[0].get("instance", -1)) != int(live["instance"]):
             return false
-        if version == CHECKPOINT_VERSION:
+        if version >= 2:
             var location_id: String = str(live.get("site_id", ""))
             if not Challenges.site_valid(location_id, kind) or location_id != str(data["last_location_id"]):
+                return false
+            if kind == SHELTER_ACCESS and location_id != str(data["last_shelter_site_id"]):
                 return false
             var expected_tier: String = "routine" if location_id.begins_with("legacy_") else Challenges.tier(int(live["instance"]))
             var scheduled_end: int = int(current[0]["end_tick"])
@@ -620,7 +720,7 @@ func prepare_checkpoint_restore(raw: Variant) -> Dictionary:
         if pair.size() != 2:
             return {}
     return {"same": false, "data": data.duplicate(true), "proposed": proposed,
-        "last": new_last, "director": next_director, "targets": pair}
+        "last": new_last, "last_shelter": str(data.get("last_shelter_site_id", "")), "director": next_director, "targets": pair}
 
 func _same_checkpoint_values(left: Dictionary, right: Dictionary) -> bool:
     if left == right:
@@ -643,7 +743,10 @@ func _checkpoint_targets_intact() -> bool:
     if site.is_empty() or info.is_empty():
         return false
     var carried: bool = int(active_event["stage"]) >= 2
-    return primary.kind == str(info["primary_kind"]) and receiver.kind == str(info["receiver_kind"]) and primary.slot == 0 and receiver.slot == 1 and primary.position.is_equal_approx(site["source"]) and receiver.position.is_equal_approx(site["destination"]) and primary.visible != carried and primary.collision_layer == (0 if carried else 16) and receiver.visible and receiver.collision_layer == 16
+    var access: bool = str(active_event["kind"]) == SHELTER_ACCESS
+    if access and (not _has_shelter_anchor() or primary.description != ("INSPECTION RECORDED" if carried else str(info["primary_label"]))):
+        return false
+    return primary.kind == str(info["primary_kind"]) and receiver.kind == str(info["receiver_kind"]) and primary.slot == 0 and receiver.slot == 1 and primary.position.is_equal_approx(site["source"]) and receiver.position.is_equal_approx(site["destination"]) and primary.visible == (access or not carried) and primary.collision_layer == (0 if carried else 16) and receiver.visible and receiver.collision_layer == 16
 
 func _prepare_target_pair(kind: String, site_id: String) -> Array[CivicCleanupTarget]:
     var site: Dictionary = Challenges.site(site_id, kind)
@@ -693,6 +796,7 @@ func commit_checkpoint_restore(prepared: Dictionary) -> void:
     _sync_improvements()
     active_event = prepared["proposed"]
     last_location_id = str(prepared["last"])
+    last_shelter_site_id = str(prepared["last_shelter"])
     if not active_event.is_empty() and int(active_event["stage"]) >= 2:
         _set_carried(true)
     _sync_support_beacon()

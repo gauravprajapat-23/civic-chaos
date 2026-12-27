@@ -43,6 +43,11 @@ func _ready() -> void:
     elif kind == "rack":
         size = Vector3(0.90, 0.70, 0.85)
         paint = Color(0.18, 0.41, 0.54)
+    elif kind == "access_start" or kind == "access_end":
+        # Small, nonblocking inspection markers, not a carried object or
+        # simulated bus stop obstacle. Shape remains existing USE-only layer.
+        size = Vector3(0.62, 0.88, 0.62)
+        paint = Color(0.14, 0.53, 0.78) if kind == "access_start" else Color(0.18, 0.68, 0.48)
     body.size = size
     shape.shape = body
     shape.position.y = size.y * 0.5
@@ -64,6 +69,19 @@ func _ready() -> void:
     var material := StandardMaterial3D.new()
     material.albedo_color = paint
     mesh.material_override = material
+    if kind == "access_start" or kind == "access_end":
+        var marker := CylinderMesh.new()
+        marker.top_radius = 0.29
+        marker.bottom_radius = 0.29
+        marker.height = 0.07
+        var ring := MeshInstance3D.new()
+        ring.name = "InspectionFloorMark"
+        ring.mesh = marker
+        ring.position.y = 0.05
+        var contrast := StandardMaterial3D.new()
+        contrast.albedo_color = Color(0.86, 0.92, 1.0)
+        ring.material_override = contrast
+        add_child(ring)
     add_child(mesh)
     caption = Label3D.new()
     caption.name = "Caption"

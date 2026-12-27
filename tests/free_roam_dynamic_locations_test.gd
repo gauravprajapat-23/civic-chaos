@@ -129,10 +129,11 @@ func _run() -> void:
     if not FreeRoam.checkpoint_valid(roam.checkpoint_state(), civic.snapshot()):
         _fail("resolved and expired event sequence lost its checkpoint validity")
         return
-    # All three kind definitions must be physically executable, including cones.
+    # All four kind definitions expose exact safe typed actions; the shelter
+    # activity has separate physical Main/clearance acceptance.
     for kind in Challenges.all_kinds():
         var info: Dictionary = Challenges.details(kind)
-        if info.is_empty() or not ["collect_litter", "collect_sign", "collect_cone"].has(str(info["collect"])):
+        if info.is_empty() or not ["collect_litter", "collect_sign", "collect_cone", "record_access_check"].has(str(info["collect"])):
             _fail("missing challenge action: %s" % kind)
             return
     stage.queue_free()

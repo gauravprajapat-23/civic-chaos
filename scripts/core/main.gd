@@ -1538,7 +1538,7 @@ func _on_free_roam_card_requested(state: Dictionary) -> void:
     _show_incident_card(state, free_roam_world)
 
 func _on_free_roam_event_resolved(kind: String) -> void:
-    _on_interaction_message("CIVIC ACTION COMPLETE | %s | City scores updated from real cleanup." % kind)
+    _on_interaction_message("CIVIC ACTION COMPLETE | %s | City scores updated from verified civic action." % kind)
     _refresh_mission_guide()
 
 func _save_free_roam_acknowledgement() -> void:
@@ -1582,7 +1582,7 @@ func _on_incident_card_action(action: String) -> void:
     incident_card.render_card(state)
     if accepted and action == "inspect" and not incident_card.report_button.disabled:
         incident_card.report_button.grab_focus()
-    elif accepted and ["report", "request_owner", "collect_litter", "deposit_litter", "request_service", "collect_sign", "place_sign"].has(action):
+    elif accepted and ["report", "request_owner", "collect_litter", "deposit_litter", "request_service", "collect_sign", "place_sign", "collect_cone", "store_cone", "record_access_check", "verify_access_route"].has(action):
         incident_card.close_button.grab_focus()
 
 func _on_incident_card_dismissed() -> void:

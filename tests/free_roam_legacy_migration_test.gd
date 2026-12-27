@@ -1,5 +1,5 @@
 extends SceneTree
-## GAME-024: GAME-023 v1 active-event saves migrate to canonical v2 on F9.
+## GAME-024: GAME-023 v1 active-event saves migrate to canonical v3 on F9.
 const Session = preload("res://scripts/civic/gameplay_session.gd")
 const FreeRoam = preload("res://scripts/civic/free_roam_events.gd")
 const Challenges = preload("res://scripts/civic/free_roam_challenges.gd")
@@ -108,7 +108,7 @@ func _run() -> void:
         _fail("legacy mid-carry item was duplicated after migration")
         return
     var upgraded: Dictionary = new_events.checkpoint_state()
-    if int(upgraded["schema_version"]) != 2 or not FreeRoam.checkpoint_valid(upgraded, new_session.snapshot()):
+    if int(upgraded["schema_version"]) != 3 or not FreeRoam.checkpoint_valid(upgraded, new_session.snapshot()):
         _fail("migrated event cannot be safely re-saved as schema v2")
         return
     if not _act(new_events, new_actor, new_events.receiver, str(info["deposit"])):
