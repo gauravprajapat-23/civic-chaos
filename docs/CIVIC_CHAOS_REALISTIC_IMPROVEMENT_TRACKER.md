@@ -146,3 +146,10 @@ No Unreal .uproject/project source found in the audited tree. No install, migrat
 - CC-R00: DONE — owner confirmed Godot and exact project.
 - CC-R01–CC-R17: OPEN (source evidence and acceptance criteria above; no new runtime PASS yet).
 - CC-R18: BLOCKED pending full pinned host and real device/release acceptance. No APK/CI/deploy without separate authorization.
+
+### CC-R01 — runner and evidence contract (source/QA DONE; engine gate OPEN)
+
+- Canonical inventory at audited revision: 255 top-level Godot fixtures; all registered mandatory filenames exist. Future fixtures are discovered automatically.
+- Corrected exact four fixture-specific output aliases/summaries. Only one exact expected PASS marker or positive zero-failure summary qualifies; duplicate, unrelated, malformed, timeout, nonzero or engine-error outputs fail.
+- Schema 2 report records exact expected names; the final runner checks unchanged inventory and SHA, and independent handoff gate compares exact names against current workflow + disk, per-test exit/timing/error/marker evidence. Old schema/count-only reports cannot qualify.
+- Baseline Python unit suite 32/32, revised scoped 39/39 passed, including synthetic CLI entry point with changed source SHA rejected. No Godot runtime or pinned full regression has been run in this QA batch. CC-R02 and R18 remain open/blocked until actual pinned engine evidence. Main, CI, APK and publishing untouched.

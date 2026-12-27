@@ -34,6 +34,7 @@ PASS_MARKER_OVERRIDES = {
     "surface_player_test.gd": "CIVIC_CHAOS_SURFACE_AND_PLAYER_PASS",
     "traffic_fix_11b_municipal_junction_priority_test.gd": "CIVIC_CHAOS_TRAFFIC_FIX_11B_MUNICIPAL_PRIORITY_PASS",
     "traffic_fix_11d_wrong_way_follower_release_test.gd": "CIVIC_CHAOS_TRAFFIC_FIX_11D_FOLLOWER_RELEASE_PASS",
+    "traffic_fix_13_actual_movement_label_test.gd": "CIVIC_CHAOS_TRAFFIC_FIX_13_ACTUAL_LABEL_PASS",
     "traffic_fix_13_post_completion_traffic_test.gd": "CIVIC_CHAOS_TRAFFIC_FIX_13_POST_COMPLETION_PASS",
     "traffic_spawner_test.gd": "CIVIC_CHAOS_SPAWNER_PASS",
     "traffic_trf_001_service_spillback_test.gd": "CIVIC_CHAOS_TRF_001_SERVICE_SPILLBACK_PASS",
@@ -45,6 +46,7 @@ PASS_MARKER_OVERRIDES = {
     "vehicle_ride_06_mount_walk_remount_continuity_test.gd": "CIVIC_CHAOS_VEH_002_MOUNT_WALK_REMOUNT_PASS",
     "vehicle_ride_07_impact_contact_stress_test.gd": "CIVIC_CHAOS_VEHICLE_RIDE_07_IMPACT_STRESS_PASS",
     "vehicle_ride_07_sustained_grip_stability_test.gd": "CIVIC_CHAOS_VEHICLE_RIDE_07_GRIP_STABILITY_PASS",
+    "world_001a_network_compatibility_test.gd": "CIVIC_CHAOS_WORLD_001A_NETWORK_PASS",
     "world_001c_priority_junction_test.gd": "CIVIC_CHAOS_WORLD_001C_PRIORITY_PASS",
     "world_001c_responder_yield_test.gd": "CIVIC_CHAOS_WORLD_001C_RESPONDER_PASS",
     "world_001d_neighborhood_identity_test.gd": "CIVIC_CHAOS_WORLD_001D_NEIGHBORHOOD_PASS",
@@ -54,6 +56,8 @@ CHECK_SUMMARY = r" [1-9][0-9]* checks, 0 failures"
 # A few fixtures emit a full check summary instead of a standalone marker.
 # Accept the complete, zero-failure line only for the named fixture.
 PASS_SUMMARIES = {
+    "city_practice_car_test.gd": ("CIVIC_PRACTICE_CAR", CHECK_SUMMARY),
+    "city_pilot_house_walk_test.gd": ("CIVIC_PILOT_HOUSE", CHECK_SUMMARY),
     "city_access_walk_test.gd": ("CIVIC_CITY_ACCESS_WALK", CHECK_SUMMARY),
     "city_block_infill_test.gd": (
         "CIVIC_CITY_BLOCK_INFILL", CHECK_SUMMARY + r"; [1-9][0-9]* new buildings, [1-9][0-9]* styles"),
@@ -123,7 +127,7 @@ def extract_replay_evidence(output):
 def test_passed(name, result):
     return (result["returncode"] == 0 and
             not result.get("timed_out", False) and
-            expected_pass_marker(name) in extract_pass_markers(result["output"]) and
+            extract_pass_markers(result["output"]) == [expected_pass_marker(name)] and
             not has_engine_error(result["output"]))
 
 
@@ -150,6 +154,14 @@ def discover_test_files(registered, root=ROOT):
     """
     present = sorted(path.name for path in (root / "tests").glob("*_test.gd"))
     return list(dict.fromkeys([*registered, *present]))
+
+
+def regression_inventory(root=ROOT):
+    """Canonical current regression inventory, shared with handoff checker."""
+    workflow = (root / ".github/workflows/godot-validation.yml").read_text(encoding="utf-8")
+    tests = list(dict.fromkeys(re.findall(r"res://tests/([\w-]+_test\.gd)", workflow)))
+    tests.extend(("traffic_stop_line_test.gd", "traffic_braking_test.gd", "world_collision_test.gd", "pedestrian_collision_test.gd", "vehicle_obstacle_test.gd", "city_traffic_test.gd", "surface_player_test.gd", "player_pedestrian_contact_test.gd", "player_vehicle_contact_test.gd", "player_safe_restore_test.gd", "pedestrian_crowd_avoidance_test.gd", "pedestrian_spawn_separation_test.gd", "building_distance_lod_test.gd", "city_signal_stop_line_test.gd", "vehicle_world_obstacle_test.gd", "vehicle_spawn_occupancy_test.gd", "gameplay_session_test.gd", "two_way_lane_separation_test.gd", "pedestrian_crossing_recovery_test.gd", "gameplay_persistence_test.gd", "gameplay_incident_card_test.gd", "wrong_way_live_mission_test.gd", "wrong_way_report_post_test.gd", "authorized_tow_route_test.gd", "authorized_tow_obstacle_test.gd", "wrong_way_checkpoint_test.gd", "mission_guide_test.gd", "mission_guidance_flow_test.gd", "illegal_parking_live_test.gd", "illegal_parking_obstacle_test.gd", "parking_owner_card_test.gd", "parking_checkpoint_test.gd", "multi_incident_checkpoint_test.gd", "save_resilience_test.gd", "checkpoint_transaction_test.gd", "save_generation_consistency_test.gd", "world_traffic_checkpoint_test.gd", "world_junction_checkpoint_test.gd", "world_pedestrian_checkpoint_test.gd", "world_transaction_rollback_test.gd", "traffic_transaction_stress_test.gd", "market_cleanup_live_test.gd", "market_cleanup_checkpoint_test.gd", "market_cleanup_card_test.gd", "district_campaign_unlock_test.gd", "district_finale_ui_test.gd", "district_finale_checkpoint_test.gd", "free_roam_director_checkpoint_test.gd", "free_roam_live_events_test.gd", "free_roam_event_restart_test.gd", "free_roam_card_test.gd", "free_roam_expiry_test.gd", "free_roam_dynamic_locations_test.gd", "free_roam_npc_reactions_test.gd", "free_roam_legacy_migration_test.gd", "npc_utility_test.gd", "npc_personality_contract_test.gd", "vehicle_scene_contract_test.gd", "vehicle_feedback_optional_test.gd", "traffic_checkpoint_invariants_test.gd", "traffic_reconfigure_atomicity_test.gd", "checkpoint_record_shapes_test.gd", "checkpoint_load_queue_test.gd", "checkpoint_orphaned_records_test.gd", "player_checkpoint_atomicity_test.gd", "npc_decision_stability_test.gd", "touch_layout_test.gd", "performance_capture_test.gd", "city_road_alignment_test.gd", "outer_intersection_priority_test.gd"))
+    return discover_test_files(tests, root)
 
 
 def negative_path_passed(result):
@@ -203,15 +215,12 @@ def main():
     parser.add_argument("--report", default="build/regression-report.json")
     parser.add_argument("--timeout", type=int, default=30)
     args = parser.parse_args()
-    workflow = WORKFLOW.read_text(encoding="utf-8")
-    tests = list(dict.fromkeys(re.findall(r"res://tests/([\w-]+_test\.gd)", workflow)))
-    tests.extend(("traffic_stop_line_test.gd", "traffic_braking_test.gd", "world_collision_test.gd", "pedestrian_collision_test.gd", "vehicle_obstacle_test.gd", "city_traffic_test.gd", "surface_player_test.gd", "player_pedestrian_contact_test.gd", "player_vehicle_contact_test.gd", "player_safe_restore_test.gd", "pedestrian_crowd_avoidance_test.gd", "pedestrian_spawn_separation_test.gd", "building_distance_lod_test.gd", "city_signal_stop_line_test.gd", "vehicle_world_obstacle_test.gd", "vehicle_spawn_occupancy_test.gd", "gameplay_session_test.gd", "two_way_lane_separation_test.gd", "pedestrian_crossing_recovery_test.gd", "gameplay_persistence_test.gd", "gameplay_incident_card_test.gd", "wrong_way_live_mission_test.gd", "wrong_way_report_post_test.gd", "authorized_tow_route_test.gd", "authorized_tow_obstacle_test.gd", "wrong_way_checkpoint_test.gd", "mission_guide_test.gd", "mission_guidance_flow_test.gd", "illegal_parking_live_test.gd", "illegal_parking_obstacle_test.gd", "parking_owner_card_test.gd", "parking_checkpoint_test.gd", "multi_incident_checkpoint_test.gd", "save_resilience_test.gd", "checkpoint_transaction_test.gd", "save_generation_consistency_test.gd", "world_traffic_checkpoint_test.gd", "world_junction_checkpoint_test.gd", "world_pedestrian_checkpoint_test.gd", "world_transaction_rollback_test.gd", "traffic_transaction_stress_test.gd", "market_cleanup_live_test.gd", "market_cleanup_checkpoint_test.gd", "market_cleanup_card_test.gd", "district_campaign_unlock_test.gd", "district_finale_ui_test.gd", "district_finale_checkpoint_test.gd", "free_roam_director_checkpoint_test.gd", "free_roam_live_events_test.gd", "free_roam_event_restart_test.gd", "free_roam_card_test.gd", "free_roam_expiry_test.gd", "free_roam_dynamic_locations_test.gd", "free_roam_npc_reactions_test.gd", "free_roam_legacy_migration_test.gd", "npc_utility_test.gd", "npc_personality_contract_test.gd", "vehicle_scene_contract_test.gd", "vehicle_feedback_optional_test.gd", "traffic_checkpoint_invariants_test.gd", "traffic_reconfigure_atomicity_test.gd", "checkpoint_record_shapes_test.gd", "checkpoint_load_queue_test.gd", "checkpoint_orphaned_records_test.gd", "player_checkpoint_atomicity_test.gd", "npc_decision_stability_test.gd", "touch_layout_test.gd", "performance_capture_test.gd", "city_road_alignment_test.gd", "outer_intersection_priority_test.gd"))
-    tests = discover_test_files(tests)
+    tests = regression_inventory()
     # Never silently turn missing regression files into a green run.
     missing = missing_test_files(tests)
-    report = {"schema_version": 1, "godot": args.godot,
+    report = {"schema_version": 2, "godot": args.godot,
               "source_commit": source_commit(), "tests": [],
-              "expected_test_count": len(tests), "missing_tests": missing,
+              "expected_test_count": len(tests), "expected_tests": tests, "missing_tests": missing,
               "passed": False}
     destination = ROOT / args.report
     logs = ROOT / "build" / "regression-logs"
@@ -254,6 +263,7 @@ def main():
                         (first["returncode"] != 0 and not first.get("timed_out", False),
                          "nonzero_exit"),
                         (marker not in markers, "expected_pass_marker_missing"),
+                        (marker in markers and markers != [marker], "unexpected_or_duplicate_pass_marker"),
                         (engine_error, "godot_engine_error"),
                     ) if condition
                 ]
@@ -292,7 +302,9 @@ def main():
     report["passed"] = not failed
     # The inventory count must not shrink during the run. A subset is not a
     # completed local suite even if every remaining test prints PASS.
-    if len(report["tests"]) != report["expected_test_count"]:
+    if ([entry["test"] for entry in report["tests"]] != tests
+            or regression_inventory() != tests or missing_test_files(tests)
+            or source_commit() != report["source_commit"]):
         failed = True
         report["passed"] = False
     destination.parent.mkdir(parents=True, exist_ok=True)

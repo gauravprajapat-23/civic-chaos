@@ -1,5 +1,6 @@
 import unittest
 from tools.check_game024_gate import MIN_GODOT, MIN_FOCUSED, REPLAYS, STATE_PREFIX, validate
+from tools.run_regression import expected_pass_marker
 
 
 class GateReadinessTests(unittest.TestCase):
@@ -15,7 +16,9 @@ class GateReadinessTests(unittest.TestCase):
             "focused_tests": [{"name": f"focused_{i}", "passed": True} for i in range(MIN_FOCUSED)],
             "regression_tests_run": MIN_GODOT, "regression_expected_tests": MIN_GODOT,
         }
+        self.inventory = [f"fixture_{i}_test.gd" for i in range(MIN_GODOT - len(REPLAYS))] + list(REPLAYS)
         self.regression = {
+            "schema_version": 2, "expected_tests": list(self.inventory),
             "passed": True, "negative_path_passed": True, "source_commit": self.sha,
             "import": {"returncode": 0}, "expected_test_count": MIN_GODOT,
             "missing_tests": [], "tests": [
@@ -24,8 +27,34 @@ class GateReadinessTests(unittest.TestCase):
                   "replay_state": [STATE_PREFIX + "state=1"]} for name in REPLAYS],
         }
 
+        for entry in self.regression["tests"]:
+            marker = expected_pass_marker(entry["test"])
+            entry.update(exit_code=0, timed_out=False, engine_error_detected=False,
+                         expected_marker=marker, markers=[marker])
+
     def check(self):
-        return validate(self.gate, self.regression, self.branch, self.sha)
+        return validate(self.gate, self.regression, self.branch, self.sha, self.inventory)
+
+    def test_same_count_wrong_inventory_is_rejected(self):
+        self.regression["tests"][0]["test"] = "unknown_test.gd"
+        self.assertIn("regression_current_inventory_mismatch", self.check())
+
+    def test_new_fixture_missing_from_older_report_is_rejected(self):
+        self.inventory.append("new_test.gd")
+        self.assertIn("regression_current_inventory_mismatch", self.check())
+        self.assertIn("regression_inventory_version_or_names_mismatch", self.check())
+
+    def test_missing_or_duplicate_result_evidence_is_rejected(self):
+        entry = self.regression["tests"][0]
+        entry["markers"].append(entry["expected_marker"])
+        self.assertIn("regression_result_evidence_invalid", self.check())
+        entry["markers"].pop()
+        entry["timed_out"] = True
+        self.assertIn("regression_result_evidence_invalid", self.check())
+
+    def test_old_or_unlisted_report_inventory_is_rejected(self):
+        del self.regression["schema_version"]
+        self.assertIn("regression_inventory_version_or_names_mismatch", self.check())
 
     def test_exact_revision_with_real_state_evidence_can_pass(self):
         self.assertEqual(self.check(), [])

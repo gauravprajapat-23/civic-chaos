@@ -1,3 +1,4 @@
+import json
 import pathlib
 import tempfile
 import unittest
@@ -94,6 +95,70 @@ class RegressionRunnerTests(unittest.TestCase):
         self.assertFalse(run_regression.test_passed("city_block_infill_test.gd", {
             "returncode": 0, "output": "CIVIC_CITY_BLOCK_INFILL 0 checks, 0 failures; 59 new buildings, 7 styles",
         }))
+
+    def test_new_fixtures_require_their_exact_unique_success_evidence(self):
+        outputs = {
+            "city_practice_car_test.gd": "CIVIC_PRACTICE_CAR 12 checks, 0 failures",
+            "city_pilot_house_walk_test.gd": "CIVIC_PILOT_HOUSE 13 checks, 0 failures",
+            "traffic_fix_13_actual_movement_label_test.gd": "CIVIC_CHAOS_TRAFFIC_FIX_13_ACTUAL_LABEL_PASS",
+            "world_001a_network_compatibility_test.gd": "CIVIC_CHAOS_WORLD_001A_NETWORK_PASS",
+        }
+        for name, line in outputs.items():
+            with self.subTest(name=name):
+                self.assertTrue(run_regression.test_passed(name, {"returncode": 0, "output": line}))
+                for invalid in (line + "\n" + line, line + "\nCIVIC_CHAOS_UNRELATED_PASS",
+                                "quoted " + line, line + "\nERROR: bad",
+                                line.replace("0 failures", "1 failures") if "0 failures" in line else line + "_EXTRA"):
+                    self.assertFalse(run_regression.test_passed(name, {"returncode": 0, "output": invalid}))
+                self.assertFalse(run_regression.test_passed(name, {"returncode": 1, "output": line}))
+                self.assertFalse(run_regression.test_passed(name, {"returncode": 0, "timed_out": True, "output": line}))
+                for other in outputs:
+                    if other != name:
+                        self.assertFalse(run_regression.test_passed(other, {"returncode": 0, "output": line}))
+
+    def test_canonical_inventory_includes_workflow_and_disk(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            (root / ".github/workflows").mkdir(parents=True)
+            (root / ".github/workflows/godot-validation.yml").write_text(
+                "res://tests/workflow_only_test.gd\n", encoding="utf-8")
+            (root / "tests").mkdir()
+            (root / "tests/disk_only_test.gd").write_text("extends SceneTree\n", encoding="utf-8")
+            inventory = run_regression.regression_inventory(root)
+            self.assertIn("workflow_only_test.gd", inventory)
+            self.assertIn("disk_only_test.gd", inventory)
+            self.assertIn("traffic_stop_line_test.gd", inventory)
+            self.assertEqual(len(inventory), len(set(inventory)))
+            self.assertIn("workflow_only_test.gd", run_regression.missing_test_files(inventory, root))
+            self.assertNotIn("disk_only_test.gd", run_regression.missing_test_files(inventory, root))
+
+    def test_main_reports_exact_inventory_and_rejects_source_drift(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            (root / "tests").mkdir()
+            names = ["city_practice_car_test.gd", "city_pilot_house_walk_test.gd"]
+            results = [
+                {"returncode": 0, "output": "import complete", "elapsed_seconds": 0},
+                {"returncode": 0, "output": "CIVIC_PRACTICE_CAR 12 checks, 0 failures", "elapsed_seconds": 0},
+                {"returncode": 0, "output": "CIVIC_PILOT_HOUSE 13 checks, 0 failures", "elapsed_seconds": 0},
+                {"returncode": 1, "output": run_regression.NEGATIVE_PATH_LINE, "elapsed_seconds": 0},
+            ]
+            for name in names:
+                (root / "tests" / name).write_text("extends SceneTree\n", encoding="utf-8")
+            for ending_sha, expected_exit in (("a" * 40, 0), ("b" * 40, 1)):
+                with self.subTest(ending_sha=ending_sha):
+                    with patch.object(run_regression, "ROOT", root), \
+                         patch.object(run_regression, "regression_inventory", return_value=names), \
+                         patch.object(run_regression, "missing_test_files", return_value=[]), \
+                         patch.object(run_regression, "source_commit", side_effect=["a" * 40, ending_sha]), \
+                         patch.object(run_regression, "run", side_effect=results), \
+                         patch.object(run_regression.sys, "argv", ["runner", "--godot", "synthetic"]):
+                        self.assertEqual(run_regression.main(), expected_exit)
+                    report = json.loads((root / "build/regression-report.json").read_text())
+                    self.assertEqual(report["schema_version"], 2)
+                    self.assertEqual(report["expected_tests"], names)
+                    self.assertEqual([entry["test"] for entry in report["tests"]], names)
+                    self.assertEqual(report["passed"], expected_exit == 0)
 
     def test_script_errors_or_nonzero_exit_never_pass(self):
         failed = {"returncode": 1, "output": "CIVIC_CHAOS_FREE_ROAM_CARD_PASS\n"}

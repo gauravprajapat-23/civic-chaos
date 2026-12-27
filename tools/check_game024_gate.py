@@ -11,6 +11,11 @@ import re
 import subprocess
 import sys
 
+try:
+    from .run_regression import regression_inventory, missing_test_files, expected_pass_marker
+except ImportError:  # Direct script entry point.
+    from run_regression import regression_inventory, missing_test_files, expected_pass_marker
+
 REPLAYS = ("determinism_test.gd", "wrong_way_mission_test.gd", "traffic_budget_test.gd", "npc_decision_stability_test.gd")
 STATE_PREFIX = "CIVIC_CHAOS_REPLAY_STATE "
 MIN_GODOT = 104
@@ -18,7 +23,7 @@ MIN_FOCUSED = 24
 MIN_PYTHON = 30
 
 
-def validate(gate, regression, branch, commit):
+def validate(gate, regression, branch, commit, expected_tests):
     """Return all unmet acceptance conditions, never a guessed readiness."""
     issues = []
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
@@ -45,6 +50,8 @@ def validate(gate, regression, branch, commit):
     elif (len({t.get("name") for t in focused if isinstance(t, dict)}) != len(focused)
           or any(not isinstance(t, dict) or t.get("passed") is not True for t in focused)):
         issues.append("focused_test_missing_or_failed")
+    if regression.get("schema_version") != 2 or regression.get("expected_tests") != expected_tests:
+        issues.append("regression_inventory_version_or_names_mismatch")
     tests = regression.get("tests", [])
     count = regression.get("expected_test_count")
     if (not isinstance(tests, list) or len(tests) < MIN_GODOT
@@ -54,6 +61,20 @@ def validate(gate, regression, branch, commit):
     elif (len({t.get("test") for t in tests if isinstance(t, dict)}) != len(tests)
           or any(not isinstance(t, dict) or t.get("passed") is not True for t in tests)):
         issues.append("regression_test_missing_or_failed")
+    if not isinstance(expected_tests, list) or not isinstance(tests, list) or [
+            t.get("test") for t in tests if isinstance(t, dict)] != expected_tests:
+        issues.append("regression_current_inventory_mismatch")
+    if isinstance(tests, list):
+        for entry in tests:
+            if not isinstance(entry, dict) or not isinstance(entry.get("test"), str):
+                issues.append("regression_result_evidence_invalid")
+                break
+            marker = expected_pass_marker(entry["test"])
+            if (entry.get("exit_code") != 0 or entry.get("timed_out") is not False
+                    or entry.get("engine_error_detected") is not False
+                    or entry.get("expected_marker") != marker or entry.get("markers") != [marker]):
+                issues.append("regression_result_evidence_invalid")
+                break
     if regression.get("passed") is not True or regression.get("negative_path_passed") is not True:
         issues.append("regression_or_negative_path_failed")
     if regression.get("missing_tests") != [] or regression.get("import", {}).get("returncode") != 0:
@@ -131,8 +152,15 @@ def main(argv=None):
         issues.append("worktree_not_clean")
     if not branch:
         issues.append("git_branch_unavailable")
+    try:
+        inventory = regression_inventory(root)
+        if missing_test_files(inventory, root):
+            issues.append("current_regression_fixture_missing")
+    except (OSError, UnicodeError) as exc:
+        inventory = []
+        issues.append("current_regression_inventory_unavailable:" + type(exc).__name__)
     if len(reports) == 2:
-        issues.extend(validate(reports[0], reports[1], branch, commit))
+        issues.extend(validate(reports[0], reports[1], branch, commit, inventory))
     result = {"ready": not issues, "branch": branch, "commit": commit, "issues": issues}
     print(json.dumps(result, indent=2))
     return 0 if not issues else 1
