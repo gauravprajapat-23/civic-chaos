@@ -34,6 +34,7 @@ const CallServiceResponse = preload("res://scripts/civic/call_service_response.g
 const LivingExploration = preload("res://scripts/world/living_city_exploration.gd")
 const CommunityGarden = preload("res://scripts/world/world_006_community_garden.gd")
 const RiverfrontDriving = preload("res://scripts/civic/riverfront_driving.gd")
+const RiverfrontPedestrianCrossing = preload("res://scripts/civic/riverfront_pedestrian_crossing.gd")
 const RiverfrontHabits = preload("res://scripts/civic/riverfront_habits.gd")
 const VolunteerProgression = preload("res://scripts/civic/volunteer_progression.gd")
 const SaveRepo = preload("res://scripts/core/save_repository.gd")
@@ -57,6 +58,7 @@ var city_map: CivicCityMap
 var exploration_world: CivicLivingCityExploration
 var riverfront_habits: CivicRiverfrontHabits
 var riverfront_driving: CivicRiverfrontDriving
+var riverfront_pedestrian_crossing: CivicRiverfrontPedestrianCrossing
 var dispatch_board: CivicFreeRoamDispatchBoard
 var _dispatch_open: bool = false
 var _active_call_service: CivicCallServiceResponse
@@ -204,6 +206,7 @@ func _ready() -> void:
     _spawn_rideable_bikes()
     _spawn_pilot_car()
     _setup_riverfront_driving()
+    _setup_riverfront_pedestrian_crossing()
     _marshal_panel = MarshalPanel.new() as CivicTrafficMarshalPanel
     _marshal_panel.name = "TrafficMarshalPanel"
     add_child(_marshal_panel)
@@ -315,6 +318,21 @@ func _setup_riverfront_driving() -> void:
     var spawner := fleet.get("traffic_spawner") as CivicTrafficSpawner if fleet != null else null
     riverfront_driving.configure(player, gameplay_session, spawner)
     riverfront_driving.feedback_changed.connect(_on_interaction_message)
+
+func _setup_riverfront_pedestrian_crossing() -> void:
+    var fleet := get_node_or_null("FourWayJunction")
+    var spawner := fleet.get("traffic_spawner") as CivicTrafficSpawner if fleet != null else null
+    if not is_instance_valid(gameplay_session) or not is_instance_valid(spawner):
+        return
+    var course := RiverfrontPedestrianCrossing.new() as CivicRiverfrontPedestrianCrossing
+    course.name = "RiverfrontPedestrianCrossing"
+    course.process_mode = Node.PROCESS_MODE_PAUSABLE
+    add_child(course)
+    if not course.configure(self,player,gameplay_session,spawner):
+        course.queue_free()
+        return
+    riverfront_pedestrian_crossing = course
+    course.feedback_changed.connect(_on_interaction_message)
 
 func _spawn_rideable_bikes() -> void:
     for index in range(2):
@@ -607,6 +625,11 @@ func _save_gameplay_checkpoint() -> bool:
         return false
     if gameplay_session == null:
         return false
+    if is_instance_valid(riverfront_pedestrian_crossing):
+        var crossing_save_block: String = riverfront_pedestrian_crossing.save_block_reason()
+        if not crossing_save_block.is_empty():
+            _on_interaction_message(crossing_save_block)
+            return false
     var civic: Dictionary = gameplay_session.snapshot()
     var payload: Dictionary = {"civic_session": civic}
     if is_instance_valid(wrong_way_world):
@@ -2084,6 +2107,12 @@ func _process(delta: float) -> void:
         var driving_feedback: String = riverfront_driving.local_feedback()
         if not driving_feedback.is_empty():
             state["feedback"] = driving_feedback
+            state["scores"] = gameplay_session.metrics.scores.duplicate(true)
+            state["reputation"] = gameplay_session.metrics.reputation()
+    if is_instance_valid(riverfront_pedestrian_crossing):
+        var crossing_feedback: String = riverfront_pedestrian_crossing.local_feedback()
+        if not crossing_feedback.is_empty():
+            state["feedback"] = crossing_feedback
             state["scores"] = gameplay_session.metrics.scores.duplicate(true)
             state["reputation"] = gameplay_session.metrics.reputation()
     state["traffic"] = metrics

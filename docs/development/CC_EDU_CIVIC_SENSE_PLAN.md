@@ -64,8 +64,8 @@ The first three are the highest-value feasible candidates; EDU-01/02 require liv
 | Task | Scope | Acceptance | Status |
 |---|---|---|---|
 | CC-EDU-P00 | source audit + learning-design plan; preserve original civic campaign and device gates | exact existing-vs-new source mapping and 9 candidate challenges, stable task IDs | PLAN READY |
-| CC-EDU-P01 | pedagogy contract, source-owned verified evidence and progression model | actual current receipt derivation, malformed/unknown/duplicate rejects, old save compatibility, no award mutation | IN PROGRESS |
-| CC-EDU-P02 | EDU-01 pedestrian crossing | baseline concrete gap, geometry/traffic proof, actual on-foot wait/cross/arrival, safe rejects/abort/retry, tests incl mounted, blocked, pause, save/load, no replacement of driver mechanic | IN PROGRESS — validate site first |
+| CC-EDU-P01 | pedagogy contract, source-owned verified evidence and progression model | actual current receipt derivation, malformed/unknown/duplicate rejects, old save compatibility, no award mutation | PARTIAL — read-only Passport model67/67 + actual finale44/44 on 6b901cd; rendered/device learner review OPEN |
+| CC-EDU-P02 | EDU-01 pedestrian crossing | baseline concrete gap, geometry/traffic proof, actual on-foot wait/cross/arrival, safe rejects/abort/retry, tests incl mounted, blocked, pause, save/load, no replacement of driver mechanic | PARTIAL — source/actual host35/35 + prior11/11; rendered/device learner review OPEN |
 | CC-EDU-P03 | EDU-02 evidence report | safe source/decoy provenance, physical observation both, true report routes actual service if supported, false choice no credit, retry/restore idempotent | OPEN — validate contract/site first |
 | CC-EDU-P04 | EDU-03 sorting by material | actual receiver/label variants, wrong/full choice safe carry/retry, different variant, no duplicated original credit | OPEN — extend existing |
 | CC-EDU-P05 | EDU-04/05/06 fair queue, shared access, appropriate responsible help | actual scenarios preserve queue/route/parking authority and existing outcomes, no duplicated content/reward, save/restore | OPEN — after P02–04 |
