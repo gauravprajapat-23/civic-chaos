@@ -16,6 +16,9 @@ const SWEEP_MARGIN := 0.23
 @export var starts_open := true
 @export var swing_inward := true
 @export var door_label := "Gate"
+# Explicit stable save key assigned by the authored venue, not NodePath.
+@export var stable_venue_id := ""
+@export var stable_door_id := ""
 
 var opened := true
 var _closed_basis := Basis.IDENTITY
@@ -58,11 +61,139 @@ func _ready() -> void:
     handle_hit.shape = handle_shape
     handle.add_child(handle_hit)
     add_child(handle)
+    if not Engine.is_editor_hint() and not checkpoint_identity().is_empty():
+        add_to_group("checkpoint_doors")
     set_physics_process(false)
 
 func _apply_pose() -> void:
     var direction := 1.0 if swing_inward else -1.0
     basis = _closed_basis * Basis(Vector3.UP, OPEN_ANGLE * direction if opened else 0.0)
+
+## R10: snapshot/restore contract belongs to the checkpoint coordinator.
+## Ordinary E/USE still validates its full swing on the next physics tick.
+func checkpoint_identity() -> Dictionary:
+    if stable_venue_id.is_empty() or stable_door_id.is_empty():
+        return {}
+    return {"venue_id": stable_venue_id, "door_id": stable_door_id}
+
+func register_checkpoint_identity(venue_id: String, door_id: String) -> bool:
+    if venue_id.is_empty() or door_id.is_empty():
+        return false
+    if not stable_venue_id.is_empty() and stable_venue_id != venue_id:
+        return false
+    if not stable_door_id.is_empty() and stable_door_id != door_id:
+        return false
+    stable_venue_id = venue_id
+    stable_door_id = door_id
+    if is_inside_tree() and not Engine.is_editor_hint():
+        add_to_group("checkpoint_doors")
+    return true
+
+func checkpoint_open() -> bool:
+    return opened
+
+func _checkpoint_leaf_transform(target_open: bool) -> Transform3D:
+    var direction := 1.0 if swing_inward else -1.0
+    var local := Transform3D(_closed_basis * Basis(Vector3.UP, OPEN_ANGLE * direction if target_open else 0.0), position)
+    var parent_3d := get_parent_node_3d()
+    return parent_3d.global_transform * local if parent_3d != null else local
+
+## The supported actor shapes have exact local bounding boxes; after a
+## rotation the transformed AABB is conservative, so uncertain cases reject.
+## A checkpoint restore places poses atomically, not via an animated swing.
+static func _actor_local_bounds(shape: Shape3D) -> AABB:
+    var size := Vector3.ZERO
+    if shape is BoxShape3D:
+        size = shape.size
+    elif shape is CapsuleShape3D:
+        size = Vector3(shape.radius * 2.0,shape.height,shape.radius * 2.0)
+    elif shape is CylinderShape3D:
+        size = Vector3(shape.radius * 2.0,shape.height,shape.radius * 2.0)
+    elif shape is SphereShape3D:
+        size = Vector3.ONE * shape.radius * 2.0
+    # Unknown or malformed physical actor geometry fails closed, rather
+    # than silently permitting a restored leaf to intersect it.
+    return AABB(-size * 0.5,size)
+
+func _checkpoint_actor_clear(node: Node, target_actor_poses: Dictionary,
+        seen: Dictionary, inverse_leaf: Transform3D, leaf_bounds: AABB) -> bool:
+    if node is CollisionObject3D and not (node is Area3D):
+        var actor := node as CollisionObject3D
+        if (actor.collision_layer & ACTOR_MASK) != 0:
+            var key := actor.get_instance_id()
+            var at: Transform3D = actor.global_transform
+            if target_actor_poses.has(key):
+                var supplied: Variant = target_actor_poses[key]
+                if not supplied is Transform3D:
+                    return false
+                at = supplied
+                seen[key] = true
+            if not at.is_finite() or absf(at.basis.determinant()) <= 0.000001:
+                return false
+            for owner_id in actor.get_shape_owners():
+                if actor.is_shape_owner_disabled(owner_id):
+                    continue
+                var shape_at := inverse_leaf * at * actor.shape_owner_get_transform(owner_id)
+                if not shape_at.is_finite():
+                    return false
+                for shape_index in range(actor.shape_owner_get_shape_count(owner_id)):
+                    var shape := actor.shape_owner_get_shape(owner_id,shape_index)
+                    var bounds := _actor_local_bounds(shape)
+                    if not bounds.size.is_finite() or bounds.size.x <= 0.0 or bounds.size.y <= 0.0 or bounds.size.z <= 0.0:
+                        return false
+                    if (shape_at * bounds).intersects(leaf_bounds):
+                        return false
+    for child in node.get_children():
+        if not _checkpoint_actor_clear(child,target_actor_poses,seen,inverse_leaf,leaf_bounds):
+            return false
+    return true
+
+## Pure preflight against current authoritative Node transforms or explicit
+## coordinator-owned prospective actor poses. Do not rely on potentially stale
+## PhysicsServer broadphase data after batch actor transforms in a checkpoint.
+## Collision layers remain unchanged. Only committed/registered physical actors
+## in this world's scope participate. Unknown override IDs reject the batch.
+func prepare_checkpoint_restore(target_open: bool, actor_scope: Node,
+        target_actor_poses: Dictionary = {}) -> bool:
+    if (not is_inside_tree() or actor_scope == null or not is_instance_valid(actor_scope)
+            or not actor_scope.is_inside_tree() or not actor_scope.is_ancestor_of(self)
+            or checkpoint_identity().is_empty()):
+        return false
+    var target_leaf := _checkpoint_leaf_transform(target_open)
+    if not target_leaf.is_finite() or absf(target_leaf.basis.determinant()) <= 0.000001:
+        return false
+    var leaf_size := Vector3(leaf_width,leaf_height,0.085)
+    var leaf_bounds := AABB(Vector3(-leaf_width,0,-0.0425),leaf_size).grow(0.015)
+    var seen := {}
+    if (not _checkpoint_actor_clear(actor_scope,target_actor_poses,seen,target_leaf.affine_inverse(),leaf_bounds)
+            or seen.size() != target_actor_poses.size()):
+        return false
+    if target_open != opened:
+        # AnimatableBody updates its collision pose on the next physics tick.
+        # Keep the full conservative sweep clear during a real pose change.
+        var sweep := _sweep_transform()
+        var size := Vector3(leaf_width+SWEEP_MARGIN,leaf_height,leaf_width+SWEEP_MARGIN)
+        return _checkpoint_actor_clear(actor_scope,target_actor_poses,{},sweep.affine_inverse(),AABB(-size*0.5,size))
+    return true
+
+## Called only by the checkpoint coordinator after all preflights pass, or
+## during synchronous rollback while actors/mission physics remain suspended.
+## Node pose and prompt update synchronously. AnimatableBody collision
+## catches up on the next physics tick; callers must not treat an immediate
+## PhysicsDirectSpaceState query as the new pose. Pure preflight guards both
+## final leaf and sweep. No gameplay reward or interaction is emitted.
+func apply_checkpoint_restore(target_open: bool) -> void:
+    if not is_inside_tree() or checkpoint_identity().is_empty():
+        return
+    _pending_actor = null
+    set_physics_process(false)
+    var changed := opened != target_open
+    opened = target_open
+    _apply_pose()
+    force_update_transform()
+    reset_physics_interpolation()
+    if changed:
+        state_changed.emit(opened)
 
 func prompt_text(place: String) -> String:
     return "%s  •  E / USE to %s" % [place, "close" if opened else "open"]

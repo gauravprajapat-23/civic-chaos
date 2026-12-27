@@ -301,6 +301,7 @@ func _setup_riverfront_driving() -> void:
         return
     var bike := RideableBike.new() as CivicRideableBike
     bike.name = "RiverfrontPracticeBike"
+    _register_checkpoint_vehicle(bike, "riverfront_practice_bike")
     bike.position = spawn.global_position
     bike.rotation.y = PI * 0.5
     bike.add_to_group("civic_rideable_bikes")
@@ -319,6 +320,7 @@ func _spawn_rideable_bikes() -> void:
     for index in range(2):
         var bike := RideableBike.new() as CivicRideableBike
         bike.name = "PlayerBike_%d" % index
+        _register_checkpoint_vehicle(bike, "city_bike_%d" % index)
         bike.position = Vector3(6.6, 0.16, -24.0) if index == 0 else Vector3(-6.6, 0.16, 33.0)
         bike.rotation.y = -PI * 0.5
         bike.add_to_group("civic_rideable_bikes")
@@ -330,17 +332,33 @@ func _spawn_pilot_car() -> void:
         return
     var car := PracticeCar.new() as CivicDriveableCityCar
     car.name = "PilotPracticeCar"
+    _register_checkpoint_vehicle(car, "pilot_practice_car")
     car.position = Vector3(-20.7,0.085,6.4)
     car.rotation.y = PI * 0.5
     car.process_mode = Node.PROCESS_MODE_PAUSABLE
     add_child(car)
     var bike := RideableBike.new() as CivicRideableBike
     bike.name = "PilotPracticeBike"
+    _register_checkpoint_vehicle(bike, "pilot_practice_bike")
     bike.position = Vector3(-8.5,0.16,5.95)
     bike.rotation.y = PI * 0.5
     bike.add_to_group("civic_rideable_bikes")
     bike.process_mode = Node.PROCESS_MODE_PAUSABLE
     add_child(bike)
+
+## Persistent IDs are authored at creation, independent of SceneTree paths.
+## Traffic/service vehicles and mounted player ownership are not serialized
+## by this parked-vehicle registry.
+func _register_checkpoint_vehicle(vehicle: Node3D, id: String) -> void:
+    vehicle.set_meta(&"checkpoint_id", id)
+    vehicle.add_to_group(&"checkpoint_parked_vehicles")
+
+func _checkpoint_vehicles() -> Array[Node3D]:
+    var vehicles: Array[Node3D] = []
+    for node in get_tree().get_nodes_in_group(&"checkpoint_parked_vehicles"):
+        if node is Node3D and is_ancestor_of(node):
+            vehicles.append(node as Node3D)
+    return vehicles
 
 func _create_traffic_marshal_station() -> void:
     _marshal_post = TrafficMarshalPost.new() as CivicWrongWayReportMarker
@@ -651,6 +669,25 @@ func _save_gameplay_checkpoint() -> bool:
         _on_interaction_message("Checkpoint refused: unsafe or inconsistent traffic world state")
         return false
     payload["world_checkpoint"] = world_state
+    var door_state: Dictionary = CivicDoorCheckpoint.capture(self)
+    var parked_state: Dictionary = CivicParkedVehicleCheckpoint.capture(_checkpoint_vehicles())
+    if door_state.is_empty() or parked_state.is_empty():
+        _on_interaction_message("Checkpoint refused: a saved door or parked vehicle has invalid identity or pose.")
+        return false
+    payload["door_checkpoint"] = door_state
+    payload["parked_vehicles_checkpoint"] = parked_state
+    # Refuse a newly authored generation that already fails its own pure
+    # property restore preflight. In particular, a player stopped against
+    # a parked vehicle can be safely standing in the live world yet lack
+    # the conservative clearance required for cold restoration. Keep the
+    # previous verified disk generation and allow the player to move clear.
+    var save_pose: Vector3 = player.global_position
+    payload["player"] = {"x": save_pose.x, "y": save_pose.y, "z": save_pose.z, "yaw": player.rotation.y}
+    var property_check: Dictionary = _prepare_property_checkpoint(payload)
+    payload.erase("player") # Lifecycle owns the canonical player record.
+    if not bool(property_check.get("ok", false)):
+        _on_interaction_message("Checkpoint not saved: " + str(property_check.get("reason", "Player or parked property is unsafe.")) + " Move clear of vehicles, doors and pedestrians, then try Save again. Previous checkpoint retained.")
+        return false
     var saved_ok: bool = lifecycle.save_player(player, checkpoint_path, payload, _preserve_recovered_backup)
     if saved_ok:
         _preserve_recovered_backup = false
@@ -669,7 +706,9 @@ static func checkpoint_record_types_valid(saved: Dictionary) -> bool:
         "campaign_checkpoint",
         "free_roam_checkpoint",
         "exploration_checkpoint",
-        "world_checkpoint"
+        "world_checkpoint",
+        "door_checkpoint",
+        "parked_vehicles_checkpoint"
     ]:
         if saved.has(record) and not (saved[record] is Dictionary):
             return false
@@ -690,7 +729,9 @@ static func checkpoint_envelope_valid(saved: Dictionary) -> bool:
         "campaign_checkpoint",
         "free_roam_checkpoint",
         "exploration_checkpoint",
-        "world_checkpoint"
+        "world_checkpoint",
+        "door_checkpoint",
+        "parked_vehicles_checkpoint"
     ]:
         if saved.has(record):
             return false
@@ -729,6 +770,15 @@ func _load_gameplay_checkpoint(selected: Variant = null) -> bool:
         return false
     if not checkpoint_envelope_valid(saved):
         _on_interaction_message("Checkpoint rejected: malformed or orphaned save record")
+        return false
+    # New optional scene records are validated before any mission, world
+    # or player mutation. Absence means legacy session/authored defaults,
+    # never manufacture persistent states for an old generation.
+    if saved.has("door_checkpoint") and not CivicDoorCheckpoint.validate_record(saved["door_checkpoint"], self):
+        _on_interaction_message("Checkpoint rejected: invalid or unknown saved door registry.")
+        return false
+    if saved.has("parked_vehicles_checkpoint") and not CivicParkedVehicleCheckpoint.validate_record(saved["parked_vehicles_checkpoint"], _checkpoint_vehicles()):
+        _on_interaction_message("Checkpoint rejected: invalid or unknown parked vehicle registry.")
         return false
     if str(checkpoint.get("source", "primary")) == "backup":
         _on_interaction_message("Primary checkpoint is invalid or missing. Recovering the verified backup.")
@@ -953,15 +1003,23 @@ func _load_gameplay_checkpoint(selected: Variant = null) -> bool:
         restore_guard.finish()
         _on_interaction_message("Checkpoint rejected: background vehicles or pedestrians cannot be staged safely")
         return false
-    # All fallible Free Roam/exploration staging must finish before the
-    # player is moved or the restored stage is published as successful.
+    # Door/parked/player pose, Free Roam and exploration are all staged
+    # against the incoming background before any target pose is applied.
+    # Same-tick physics broadphase can lag a door or vehicle transform:
+    # validate actual prospective actor shapes, never a speculative move.
+    var property_stage: Dictionary = _prepare_property_checkpoint(saved)
+    var property_ok: bool = bool(property_stage.get("ok", false))
     var acknowledged: bool = bool(saved["campaign_checkpoint"]["finale_acknowledged"]) if has_finale else false
-    var roam_stage: Dictionary = _prepare_free_roam_restore(saved, acknowledged)
+    var roam_stage: Dictionary = _prepare_free_roam_restore(saved, acknowledged) if property_ok else {}
     var roam_ok: bool = not roam_stage.is_empty()
     var player_ok: bool = false
-    if roam_ok:
-        player_ok = lifecycle.restore_player_snapshot_now(player, saved)
-    if not roam_ok or not player_ok:
+    if roam_ok and property_ok:
+        if bool(property_stage.get("needed", false)):
+            # Pure grounded placement checked above; applied only on commit.
+            player_ok = true
+        else:
+            player_ok = lifecycle.restore_player_snapshot_now(player, saved)
+    if not property_ok or not roam_ok or not player_ok:
         _discard_free_roam_restore(roam_stage)
         var rollback_ok: bool = gameplay_session.restore(old_civic)
         if newly_prepared:
@@ -981,12 +1039,17 @@ func _load_gameplay_checkpoint(selected: Variant = null) -> bool:
         restore_guard.finish()
         if not rollback_ok:
             _on_interaction_message("Checkpoint rejected; previous world rollback could not be confirmed. Load a valid backup or restart. Saving is blocked.")
+        elif not property_ok:
+            _on_interaction_message("Checkpoint rejected: " + str(property_stage.get("reason", "Saved door, parked vehicle or player pose is unsafe.")) + " Previous progress retained. Load a valid backup or retry.")
         elif not roam_ok:
             _on_interaction_message("Checkpoint rejected: Free Roam site or exploration could not be staged. Previous progress retained. Load a valid backup or retry.")
         else:
             _on_interaction_message("Saved position unsafe; previous progress retained. Load a valid backup or retry.")
         _refresh_mission_guide()
         return false
+    # Every fallible stage succeeded; only synchronous, prepared property
+    # poses and actor publication remain. No physics tick between them.
+    _commit_property_checkpoint(property_stage)
     if newly_prepared_parking:
         parking_world = restored_parking
         _connect_parking_signals(restored_parking)
@@ -1037,6 +1100,79 @@ func _load_gameplay_checkpoint(selected: Variant = null) -> bool:
     _on_interaction_message("Checkpoint restored. All active civic incidents and physical actors resumed.")
     _refresh_mission_guide()
     return true
+
+## This helper never moves an actor, gate or parked body. Existing-world
+## collision queries are deliberately conservative if a current door or
+## vehicle obstructs a saved destination; prefer explicit retry to clipping.
+func _prepare_property_checkpoint(saved: Dictionary) -> Dictionary:
+    var has_doors: bool = saved.has("door_checkpoint")
+    var has_parked: bool = saved.has("parked_vehicles_checkpoint")
+    if not has_doors and not has_parked:
+        return {"ok": true, "needed": false}
+    var position_record: Dictionary = saved["player"]
+    var requested := Vector3(float(position_record["x"]), float(position_record["y"]), float(position_record["z"]))
+    var actor_poses: Dictionary = {}
+    var moved_vehicle_rids: Array[RID] = []
+    # A door-only historical record keeps current parked poses, but still
+    # checks those exact prospective footprints before applying the door.
+    var registered_vehicles: Array[Node3D] = _checkpoint_vehicles()
+    var parked_state: Dictionary = saved["parked_vehicles_checkpoint"] if has_parked else CivicParkedVehicleCheckpoint.capture(registered_vehicles)
+    var parked_plan: Dictionary = CivicParkedVehicleCheckpoint.prepare(parked_state, registered_vehicles, player)
+    if not bool(parked_plan.get("ok", false)):
+        return {"ok": false, "reason": str(parked_plan.get("reason", "A saved parked vehicle cannot be placed safely."))}
+    actor_poses = CivicParkedVehicleCheckpoint.actor_pose_overrides(parked_plan)
+    # Only actual, registered moving bodies are excluded from the
+    # player's current-world probe; target geometry is checked explicitly
+    # below. Never ignore static walls, traffic or pedestrians.
+    for body_id in actor_poses.keys():
+        var body := instance_from_id(int(body_id)) as CollisionObject3D
+        if not is_instance_valid(body) or not is_ancestor_of(body):
+            return {"ok": false, "reason": "Saved parked vehicle body identity changed."}
+        moved_vehicle_rids.append(body.get_rid())
+    if not _parked_clear_of_saved_roam(parked_plan, saved):
+        return {"ok": false, "reason": "A saved parked vehicle blocks the saved Free Roam incident site."}
+    var player_plan: Dictionary = player.prepare_checkpoint_placement(requested, float(position_record["yaw"]), moved_vehicle_rids)
+    if not bool(player_plan.get("ok", false)):
+        return {"ok": false, "reason": "Saved player destination is blocked or unsupported."}
+    var prospective: Transform3D = player_plan["transform"]
+    if not CivicParkedVehicleCheckpoint.validate_player_target(parked_plan, player, prospective):
+        return {"ok": false, "reason": "A saved parked vehicle overlaps the saved player destination."}
+    actor_poses[player.get_instance_id()] = prospective
+    # A parked-only record still must be clear of the actual existing door
+    # leaves. Copy their current state for validation, but do not alter it.
+    var door_state: Dictionary = saved["door_checkpoint"] if has_doors else CivicDoorCheckpoint.capture(self)
+    var door_plan: Dictionary = CivicDoorCheckpoint.prepare(door_state, self, actor_poses)
+    if not bool(door_plan.get("ok", false)):
+        return {"ok": false, "reason": str(door_plan.get("reason", "Saved actor poses conflict with a door."))}
+    return {"ok": true, "needed": true, "player_transform": prospective,
+        "parked": parked_plan, "doors": door_plan, "apply_doors": has_doors, "apply_parked": has_parked}
+
+func _parked_clear_of_saved_roam(parked_plan: Dictionary, saved: Dictionary) -> bool:
+    if not saved.has("free_roam_checkpoint"):
+        return true
+    var roaming: Dictionary = saved["free_roam_checkpoint"]
+    var active: Dictionary = roaming["active_event"]
+    if active.is_empty():
+        return true
+    var kind: String = str(active["kind"])
+    var site_id: String = str(active.get("site_id", "legacy_litter" if kind == CivicFreeRoamChallenges.LITTER else "legacy_sign"))
+    var site: Dictionary = CivicFreeRoamChallenges.site(site_id, kind)
+    if site.is_empty():
+        return false
+    for key in ["source", "destination"]:
+        var at: Vector3 = to_global(site[key]) + Vector3(0.0, 1.05, 0.0)
+        if CivicParkedVehicleCheckpoint.intersects_target_probe(parked_plan, at, Vector3(1.35, 1.35, 1.35)):
+            return false
+    return true
+
+func _commit_property_checkpoint(stage: Dictionary) -> void:
+    if not bool(stage.get("needed", false)):
+        return
+    if bool(stage.get("apply_parked", false)):
+        CivicParkedVehicleCheckpoint.apply_prepared(stage["parked"])
+    if bool(stage.get("apply_doors", false)):
+        CivicDoorCheckpoint.apply_prepared(stage["doors"])
+    player.apply_checkpoint_placement(stage["player_transform"])
 
 func _retire_staged_actor(actor: Node) -> void:
     if not is_instance_valid(actor):

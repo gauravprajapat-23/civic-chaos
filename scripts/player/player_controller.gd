@@ -152,8 +152,9 @@ func _physics_process(delta: float) -> void:
             # footprint is occupied; retry the safe restore next tick.
             return
         _restore_pending = false
-        if _try_place_on_ground(_restore_position):
-            rotation.y = _restore_yaw
+        var placement := prepare_checkpoint_placement(_restore_position, _restore_yaw)
+        if bool(placement.get("ok",false)):
+            apply_checkpoint_placement(placement["transform"])
             interaction_message.emit("Save loaded")
         elif _recover_near_spawn():
             interaction_message.emit("Saved position unsafe; returned to safe spawn")
@@ -645,13 +646,36 @@ func restore_now_safe(requested: Vector3, yaw: float) -> bool:
     if is_instance_valid(ridden_bike) or is_instance_valid(city_car):
         return false
     _restore_pending = false
-    if not requested.is_finite() or not is_finite(yaw) or not is_inside_tree():
+    var placement := prepare_checkpoint_placement(requested,yaw)
+    if not bool(placement.get("ok",false)):
         return false
-    if not _try_place_on_ground(requested):
-        return false
-    rotation.y = yaw
+    apply_checkpoint_placement(placement["transform"])
     interaction_message.emit("Save loaded")
     return true
+
+## Pure checkpoint pose preparation. Extra excluded RIDs are only the actual
+## current parked vehicle bodies a caller has already prepared to relocate.
+## The transaction separately verifies their prospective poses before apply.
+func prepare_checkpoint_placement(requested: Vector3, yaw: float,
+        extra_excluded_rids: Array[RID] = []) -> Dictionary:
+    if is_instance_valid(city_car) or is_instance_valid(ridden_bike):
+        return {"ok":false,"reason":"Player is mounted"}
+    if not requested.is_finite() or not is_finite(yaw) or not is_inside_tree():
+        return {"ok":false,"reason":"Invalid player pose"}
+    # Saved yaw is local to the PlayerRoot's parent, as in the existing v2
+    # player record. Query the actual intended body orientation before apply.
+    var local_basis := Basis(Vector3.UP,wrapf(yaw,-PI,PI)) * Basis.from_scale(scale)
+    var parent_3d := get_parent() as Node3D
+    var target_basis := parent_3d.global_basis * local_basis if parent_3d != null else local_basis
+    return _prepare_grounded_transform(requested,target_basis,extra_excluded_rids)
+
+## No fallible query or actor creation in the same frozen transaction.
+func apply_checkpoint_placement(prepared_transform: Transform3D) -> void:
+    global_transform = prepared_transform
+    velocity = Vector3.ZERO
+    _restore_pending = false
+    force_update_transform()
+    reset_physics_interpolation()
 
 ## Recovery uses only nearby, grounded and unoccupied points, never arbitrary
 ## teleportation across the city. Current location is retained if all fail.
@@ -670,43 +694,56 @@ func _recover_near_spawn() -> bool:
 ## Only accept nearby world-supported positions that are free of actor and
 ## environment overlap. Calls must originate in _physics_process().
 func _try_place_on_ground(requested: Vector3) -> bool:
-    if not is_inside_tree() or not requested.is_finite():
+    var placement := _prepare_grounded_transform(requested,global_basis)
+    if not bool(placement.get("ok",false)):
         return false
+    apply_checkpoint_placement(placement["transform"])
+    return true
+
+func _prepare_grounded_transform(requested: Vector3, target_basis: Basis,
+        extra_excluded_rids: Array[RID] = []) -> Dictionary:
+    if not is_inside_tree() or not requested.is_finite() or not target_basis.is_finite():
+        return {"ok":false,"reason":"Invalid player pose"}
     var collider := get_node_or_null("CollisionShape3D") as CollisionShape3D
-    if collider == null or collider.shape == null:
-        return false
+    if collider == null or collider.disabled or not (collider.shape is CapsuleShape3D):
+        return {"ok":false,"reason":"Missing player collider"}
+    var omitted: Array[RID] = extra_excluded_rids.duplicate()
+    omitted.append(get_rid())
     var space := get_world_3d().direct_space_state
     var floor_ray := PhysicsRayQueryParameters3D.create(
         requested + Vector3.UP * 0.75,
         requested + Vector3.DOWN * 3.5
     )
     floor_ray.collision_mask = 1 # Floor must be world, never a car or NPC.
-    floor_ray.exclude = [get_rid()]
+    floor_ray.exclude = omitted
     var floor_hit: Dictionary = space.intersect_ray(floor_ray)
     if floor_hit.is_empty():
-        return false
+        return {"ok":false,"reason":"No grounded player position"}
     var normal: Vector3 = floor_hit["normal"]
     if normal.y < 0.7:
-        return false
+        return {"ok":false,"reason":"Player floor is too steep"}
     var floor_point: Vector3 = floor_hit["position"]
-    # Leave 12 cm above the surface to avoid overlapping coplanar road slabs.
+    # Same support tolerance as the existing safe-restore contract.
     var placement := Vector3(requested.x, floor_point.y + 0.12, requested.z)
     if absf(placement.y - requested.y) > 1.25:
-        return false
+        return {"ok":false,"reason":"Player floor is too far from checkpoint"}
+    var intended := Transform3D(target_basis,placement)
+    var body_pose := intended * collider.transform
     var query := PhysicsShapeQueryParameters3D.new()
     query.shape = collider.shape
-    query.transform = Transform3D(
-        collider.global_transform.basis, placement + collider.position
-    )
+    query.transform = body_pose
     query.collision_mask = RIDER_CLEARANCE_MASK
-    query.exclude = [get_rid()]
+    query.exclude = omitted
     query.margin = 0.015
     if not space.intersect_shape(query, 8).is_empty():
-        return false
-    global_position = placement
-    velocity = Vector3.ZERO
-    reset_physics_interpolation()
-    return true
+        return {"ok":false,"reason":"Player target obstructed"}
+    # Incoming actor transforms can already have moved in this physics tick
+    # while the query broadphase still reports the old poses.
+    var capsule := collider.shape as CapsuleShape3D
+    var bounds := Vector3(capsule.radius*2.0,capsule.height,capsule.radius*2.0)
+    if CivicParkedVehicleCheckpoint.actual_actor_overlap(get_parent(),body_pose,bounds,omitted):
+        return {"ok":false,"reason":"Player target overlaps an incoming actor"}
+    return {"ok":true,"transform":intended}
 
 ## Player/body collision stays world-only. Do NOT make cars or parked
 ## bikes floors. Explicit horizontal sweep also protects parked bike solids

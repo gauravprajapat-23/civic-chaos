@@ -66,6 +66,7 @@ static func build(parent: Node3D, label: String, origin: Vector3) -> Node3D:
     var home := Node3D.new()
     home.name = label
     home.position = origin
+    home.set_meta("venue_id", "pilot_house")
     parent.add_child(home)
     InteriorZone.add(home, Vector3(0, 2.85, 0.18), Vector3(10.45, 5.70, 10.02))
     var plaster := _paint("#dbc9ad")
@@ -99,6 +100,8 @@ static func build(parent: Node3D, label: String, origin: Vector3) -> Node3D:
 
     var gate := PilotGate.new()
     gate.name = "FrontGate"
+    gate.stable_venue_id = "pilot_house"
+    gate.stable_door_id = "front_gate"
     gate.position = Vector3(0.90, GROUND, -5.43)
     home.add_child(gate)
     _piece(gate, "GateTop", Vector3(-0.90,1.99,0), Vector3(1.80,0.09,0.075), trim, false)

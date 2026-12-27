@@ -593,7 +593,13 @@ func prepare_checkpoint_restore(raw: Variant) -> Dictionary:
     if director == null or session == null or not checkpoint_valid(raw, session.snapshot()):
         return {}
     var data: Dictionary = raw
-    var same: bool = data == checkpoint_state()
+    # Replaying a fully identical persisted checkpoint with its intact
+    # existing evidence is not a new physical placement. A service point,
+    # walker or other temporary obstacle may be near an already-live event.
+    # JSON may decode whole numbers as float Variants; compare the complete
+    # persisted values rather than requiring identical in-memory types.
+    if _same_checkpoint_values(data, checkpoint_state()) and _checkpoint_targets_intact():
+        return {"same": true, "data": data.duplicate(true)}
     var proposed: Dictionary = data["active_event"].duplicate(true)
     var new_last: String = str(data.get("last_location_id", ""))
     if int(data["schema_version"]) == 1 and not proposed.is_empty():
@@ -605,10 +611,6 @@ func prepare_checkpoint_restore(raw: Variant) -> Dictionary:
     if not proposed.is_empty() and not str(proposed["site_id"]).begins_with("legacy_"):
         if not _site_is_safe(str(proposed["site_id"]), true):
             return {}
-    # Even an idempotent event must remain physically safe in the incoming
-    # city snapshot. Own prior evidence colliders are excluded by the probe.
-    if same:
-        return {"same": true, "data": data.duplicate(true)}
     var next_director: CivicEventDirector = new_director()
     if next_director == null or not next_director.restore_checkpoint(data["director"]):
         return {}
@@ -619,6 +621,29 @@ func prepare_checkpoint_restore(raw: Variant) -> Dictionary:
             return {}
     return {"same": false, "data": data.duplicate(true), "proposed": proposed,
         "last": new_last, "director": next_director, "targets": pair}
+
+func _same_checkpoint_values(left: Dictionary, right: Dictionary) -> bool:
+    if left == right:
+        return true
+    var left_json := JSON.new()
+    var right_json := JSON.new()
+    if left_json.parse(JSON.stringify(left, "", true)) != OK or right_json.parse(JSON.stringify(right, "", true)) != OK:
+        return false
+    return left_json.data == right_json.data
+
+func _checkpoint_targets_intact() -> bool:
+    if active_event.is_empty():
+        return not is_instance_valid(primary) and not is_instance_valid(receiver)
+    if not is_instance_valid(primary) or not is_instance_valid(receiver) or primary.is_queued_for_deletion() or receiver.is_queued_for_deletion():
+        return false
+    if primary.get_parent() != self or receiver.get_parent() != self:
+        return false
+    var site: Dictionary = Challenges.site(str(active_event["site_id"]), str(active_event["kind"]))
+    var info: Dictionary = Challenges.details(str(active_event["kind"]))
+    if site.is_empty() or info.is_empty():
+        return false
+    var carried: bool = int(active_event["stage"]) >= 2
+    return primary.kind == str(info["primary_kind"]) and receiver.kind == str(info["receiver_kind"]) and primary.slot == 0 and receiver.slot == 1 and primary.position.is_equal_approx(site["source"]) and receiver.position.is_equal_approx(site["destination"]) and primary.visible != carried and primary.collision_layer == (0 if carried else 16) and receiver.visible and receiver.collision_layer == 16
 
 func _prepare_target_pair(kind: String, site_id: String) -> Array[CivicCleanupTarget]:
     var site: Dictionary = Challenges.site(site_id, kind)

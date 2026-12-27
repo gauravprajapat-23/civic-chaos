@@ -124,6 +124,8 @@ func _run() -> void:
         _fail("project interaction modified civic points or completion receipts")
         return
     var previous: Dictionary = roam.checkpoint_state()
+    var previous_primary: CivicCleanupTarget = roam.primary
+    var previous_receiver: CivicCleanupTarget = roam.receiver
     if not FreeRoam.checkpoint_valid(previous, civic.snapshot()):
         _fail("live checkpoint invalid before attempting idempotent restoration")
         return
@@ -138,6 +140,31 @@ func _run() -> void:
         return
     if not roam.neighborhood_improvements.project_visible(0):
         _fail("checkpoint restore did not rebuild earned city improvement")
+        return
+    # A serialized equivalent has whole-number JSON Variants, yet must
+    # retain the exact already-staged physical actors, not respawn them.
+    var persisted: Variant = JSON.parse_string(JSON.stringify(previous))
+    if not roam.restore_checkpoint(persisted) or roam.primary != previous_primary or roam.receiver != previous_receiver or roam.checkpoint_state() != previous:
+        _fail("serialized idempotent restore changed existing event actors or checkpoint")
+        return
+    # Missing physical evidence is NOT an idempotent success. A new
+    # placement must still pass real site clearance and cannot claim success
+    # when a solid obstacle blocks the saved evidence location.
+    previous_primary.queue_free()
+    await process_frame
+    var blocker := StaticBody3D.new()
+    blocker.collision_layer = 1
+    blocker.collision_mask = 0
+    blocker.position = place["source"] + Vector3(0, 1.05, 0)
+    var collision := CollisionShape3D.new()
+    var box := BoxShape3D.new()
+    box.size = Vector3(2.0, 2.0, 2.0)
+    collision.shape = box
+    blocker.add_child(collision)
+    stage.add_child(blocker)
+    await physics_frame
+    if roam.restore_checkpoint(persisted) or roam.receiver != previous_receiver or roam.checkpoint_state() != previous or civic.metrics.scores != prior_scores or civic.metrics.processed_events != prior_rewards:
+        _fail("missing evidence with blocked site was accepted or mutated the ledger/other prop")
         return
     stage.queue_free()
     print("CIVIC_CHAOS_NEIGHBORHOOD_UNLOCKS_PASS")

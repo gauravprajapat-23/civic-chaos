@@ -12,14 +12,16 @@ const FreeRoam = preload("res://scripts/civic/free_roam_events.gd")
 const Campaign = preload("res://scripts/civic/district_campaign.gd")
 const Repo = preload("res://scripts/core/save_repository.gd")
 const PATH: String = "user://p0_free_roam_transaction_test.json"
+const PROPERTY_BLOCKED: String = "user://p0_free_roam_property_blocked_test.json"
 
 func _initialize() -> void:
     call_deferred("_run")
 
 func _clean() -> void:
-    for suffix in ["", ".bak", ".tmp", ".bak.tmp"]:
-        if FileAccess.file_exists(PATH + suffix):
-            DirAccess.remove_absolute(ProjectSettings.globalize_path(PATH + suffix))
+    for path in [PATH, PROPERTY_BLOCKED]:
+        for suffix in ["", ".bak", ".tmp", ".bak.tmp"]:
+            if FileAccess.file_exists(path + suffix):
+                DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
 
 func _flat_world() -> Node3D:
     var world := Node3D.new()
@@ -211,6 +213,63 @@ func _run() -> void:
     var persisted: Dictionary = selected["data"]
     if main.free_roam_world.active_event != persisted["free_roam_checkpoint"]["active_event"] or main.gameplay_session.metrics.processed_events != persisted["civic_session"]["metrics"]["processed_events"]:
         _fail("recovered event or campaign receipts changed")
+        return
+    # The same real completed campaign must also save/reload after R10
+    # adds optional door and parked-vehicle records; retain the earlier
+    # legacy-absence replay above as a backward-compatibility gate.
+    if not main._save_gameplay_checkpoint():
+        _fail("completed Free Roam could not save property records: " + main.status_label.text)
+        return
+    var property_selected: Dictionary = Repo.read_save_detail(PATH)
+    if not property_selected["data"].has("door_checkpoint") or not property_selected["data"].has("parked_vehicles_checkpoint"):
+        _fail("Free Roam save omitted persistent property state")
+        return
+    # An incoming parked footprint would obstruct the already-live saved
+    # event. Its standalone parked preparation succeeds physically, but
+    # the Main prospective event-site guard must reject the full generation.
+    var conflicting: Dictionary = property_selected["data"].duplicate(true)
+    conflicting.erase("version")
+    conflicting.erase("checksum")
+    var vehicles: Array = conflicting["parked_vehicles_checkpoint"]["vehicles"]
+    var bike_index: int = -1
+    for i in range(vehicles.size()):
+        if vehicles[i]["kind"] == "bike":
+            bike_index = i
+            break
+    if bike_index < 0:
+        _fail("property checkpoint has no real parked bike")
+        return
+    var blocked_probe: bool = false
+    var old_bike_y: float = float(vehicles[bike_index]["position"][1])
+    var source: Vector3 = site["source"]
+    for offset in [Vector3.ZERO, Vector3(0.6, 0, 0), Vector3(-0.6, 0, 0), Vector3(0, 0, 0.6), Vector3(0, 0, -0.6)]:
+        for yaw in [0.0, PI * 0.5]:
+            var at: Vector3 = source + offset
+            vehicles[bike_index]["position"] = [at.x, old_bike_y, at.z]
+            vehicles[bike_index]["yaw"] = yaw
+            var prospective: Dictionary = CivicParkedVehicleCheckpoint.prepare(conflicting["parked_vehicles_checkpoint"], main._checkpoint_vehicles(), main.player)
+            if bool(prospective.get("ok", false)) and CivicParkedVehicleCheckpoint.intersects_target_probe(prospective, source + Vector3(0, 1.05, 0), Vector3(1.35, 1.35, 1.35)):
+                blocked_probe = true
+                break
+        if blocked_probe:
+            break
+    if not blocked_probe:
+        _fail("could not find valid prospective parked footprint overlapping the actual event site")
+        return
+    var prior_roaming: Dictionary = main.free_roam_world.checkpoint_state()
+    var prior_property: Dictionary = CivicParkedVehicleCheckpoint.capture(main._checkpoint_vehicles())
+    var prior_civic: Dictionary = main.gameplay_session.snapshot()
+    if not Repo.write_save(conflicting, PROPERTY_BLOCKED) or main._load_gameplay_checkpoint(Repo.read_save_detail(PROPERTY_BLOCKED)) or not main.status_label.text.contains("saved Free Roam incident site"):
+        _fail("Main accepted prospective parked footprint at live saved event site")
+        return
+    if main.free_roam_world.checkpoint_state() != prior_roaming or CivicParkedVehicleCheckpoint.capture(main._checkpoint_vehicles()) != prior_property or main.gameplay_session.snapshot() != prior_civic or not main._checkpoint_save_blocked:
+        _fail("prospective Free Roam property rejection partially committed")
+        return
+    if not main._load_gameplay_checkpoint(property_selected):
+        _fail("valid complete Free Roam+property checkpoint did not reload: " + main.status_label.text)
+        return
+    if main.free_roam_world.active_event != property_selected["data"]["free_roam_checkpoint"]["active_event"]:
+        _fail("property checkpoint reload changed the live Free Roam event")
         return
     main.queue_free()
     await process_frame
