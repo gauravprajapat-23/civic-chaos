@@ -1745,6 +1745,9 @@ func _refresh_mission_guide() -> void:
     if is_instance_valid(station_mall_queue_practice):
         var queue_guide: Dictionary=station_mall_queue_practice.guidance_state()
         if not queue_guide.is_empty():state=queue_guide
+    if is_instance_valid(riverfront_driving) and is_instance_valid(riverfront_driving.speed_practice):
+        var speed_guide: Dictionary=riverfront_driving.speed_practice.guidance_state()
+        if not speed_guide.is_empty():state=speed_guide
     # CALLS-01: only an explicitly accepted, still-live incident owns
     # the GPS mission target. The event itself still advances normally.
     if dispatch_board != null and is_instance_valid(free_roam_world):

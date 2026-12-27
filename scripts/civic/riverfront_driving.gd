@@ -15,6 +15,7 @@ const DISTRICT_FEEDBACK_S: float = 4.0
 enum Lane { OUTSIDE, NEUTRAL, CORRECT, WRONG }
 
 var right_of_way: CivicRiverfrontRightOfWay
+var speed_practice: CivicRiverfrontSpeedPractice
 var _driver: CivicPlayerController
 var _session: CivicGameplaySession
 var _ledger: CivicCityMetrics
@@ -38,6 +39,14 @@ func configure(driver: CivicPlayerController, session: CivicGameplaySession, spa
         add_child(right_of_way)
         right_of_way.configure(driver, session, spawner)
         right_of_way.feedback_changed.connect(func(copy: String) -> void: feedback_changed.emit(copy))
+        var coach:=CivicRiverfrontSpeedPractice.new()
+        coach.name="ControlledSpeedPractice"
+        add_child(coach)
+        if coach.configure(driver,session,spawner.road_graph,right_of_way):
+            speed_practice=coach
+            coach.feedback_changed.connect(func(copy: String) -> void: feedback_changed.emit(copy))
+        else:
+            coach.queue_free()
 
 static func lane_state(at: Vector3, travel: Vector3, delta: float) -> Lane:
     var a: Vector3 = South.WEST_ARRIVAL
@@ -109,6 +118,9 @@ func local_feedback() -> String:
         var priority_copy: String = right_of_way.local_feedback()
         if not priority_copy.is_empty():
             return priority_copy
+    if is_instance_valid(speed_practice):
+        var speed_copy: String=speed_practice.local_feedback()
+        if not speed_copy.is_empty(): return speed_copy
     if _ledger == null or not is_instance_valid(_driver) or not is_instance_valid(_driver.ridden_bike):
         return ""
     var at := _driver.global_position
