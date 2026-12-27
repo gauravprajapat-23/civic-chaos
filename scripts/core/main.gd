@@ -35,6 +35,7 @@ const LivingExploration = preload("res://scripts/world/living_city_exploration.g
 const CommunityGarden = preload("res://scripts/world/world_006_community_garden.gd")
 const RiverfrontDriving = preload("res://scripts/civic/riverfront_driving.gd")
 const RiverfrontPedestrianCrossing = preload("res://scripts/civic/riverfront_pedestrian_crossing.gd")
+const MarketEvidencePractice = preload("res://scripts/civic/market_evidence_practice.gd")
 const RiverfrontHabits = preload("res://scripts/civic/riverfront_habits.gd")
 const VolunteerProgression = preload("res://scripts/civic/volunteer_progression.gd")
 const SaveRepo = preload("res://scripts/core/save_repository.gd")
@@ -59,6 +60,7 @@ var exploration_world: CivicLivingCityExploration
 var riverfront_habits: CivicRiverfrontHabits
 var riverfront_driving: CivicRiverfrontDriving
 var riverfront_pedestrian_crossing: CivicRiverfrontPedestrianCrossing
+var market_evidence_practice: CivicMarketEvidencePractice
 var dispatch_board: CivicFreeRoamDispatchBoard
 var _dispatch_open: bool = false
 var _active_call_service: CivicCallServiceResponse
@@ -207,6 +209,7 @@ func _ready() -> void:
     _spawn_pilot_car()
     _setup_riverfront_driving()
     _setup_riverfront_pedestrian_crossing()
+    _setup_market_evidence_practice()
     _marshal_panel = MarshalPanel.new() as CivicTrafficMarshalPanel
     _marshal_panel.name = "TrafficMarshalPanel"
     add_child(_marshal_panel)
@@ -333,6 +336,23 @@ func _setup_riverfront_pedestrian_crossing() -> void:
         return
     riverfront_pedestrian_crossing = course
     course.feedback_changed.connect(_on_interaction_message)
+
+func _setup_market_evidence_practice() -> void:
+    if not is_instance_valid(gameplay_session):
+        return
+    var course := MarketEvidencePractice.new() as CivicMarketEvidencePractice
+    course.name = "MarketEvidencePractice"
+    course.process_mode = Node.PROCESS_MODE_PAUSABLE
+    add_child(course)
+    if not course.configure(self,player,gameplay_session):
+        course.queue_free()
+        return
+    market_evidence_practice = course
+    course.feedback_changed.connect(func(message: String) -> void:
+        _on_interaction_message(message)
+        if _card_source==course and incident_card != null and incident_card.is_open():
+            incident_card.render_card(course.incident_card_state()))
+    course.incident_card_requested.connect(func(state: Dictionary) -> void: _show_incident_card(state,course))
 
 func _spawn_rideable_bikes() -> void:
     for index in range(2):
@@ -772,6 +792,16 @@ static func checkpoint_selected_document(selected: Variant = null) -> Dictionary
     return {}
 
 func _load_gameplay_checkpoint(selected: Variant = null) -> bool:
+    # Temporary evidence-training geometry is not a persistent city actor.
+    # Preserve its exact live attempt until the original transaction either
+    # commits or rolls back; never silently lose it on rejected restore.
+    var token: Dictionary = market_evidence_practice.suspend_for_checkpoint() if is_instance_valid(market_evidence_practice) else {}
+    var loaded: bool = _load_gameplay_checkpoint_impl(selected)
+    if is_instance_valid(market_evidence_practice):
+        market_evidence_practice.finish_checkpoint(token,loaded)
+    return loaded
+
+func _load_gameplay_checkpoint_impl(selected: Variant = null) -> bool:
     if is_instance_valid(player.city_car):
         _on_interaction_message("Park the car with E / EXIT before loading a checkpoint.")
         return false
@@ -1605,7 +1635,7 @@ func _on_incident_card_action(action: String) -> void:
     incident_card.render_card(state)
     if accepted and action == "inspect" and not incident_card.report_button.disabled:
         incident_card.report_button.grab_focus()
-    elif accepted and ["report", "request_owner", "collect_litter", "deposit_litter", "request_service", "collect_sign", "place_sign", "collect_cone", "store_cone", "record_access_check", "verify_access_route"].has(action):
+    elif accepted and ["report", "request_owner", "collect_litter", "deposit_litter", "request_service", "collect_sign", "place_sign", "collect_cone", "store_cone", "record_access_check", "verify_access_route", "report_verified_obstruction", "leave_evidence_clear"].has(action):
         incident_card.close_button.grab_focus()
 
 func _on_incident_card_dismissed() -> void:
@@ -1667,6 +1697,10 @@ func _refresh_mission_guide() -> void:
             str(state.get("dialogue", "")), int(visits["count"]), int(visits["total"]),
             "Neighborhood Guide earned!" if bool(recognition.get("earned", false)) else
             "Guide goal: 4 visits and 3 verified civic activities. Open MAP to explore."]
+    if free_roam_unlocked and is_instance_valid(market_evidence_practice):
+        var practice_guide: Dictionary = market_evidence_practice.guidance_state()
+        if not practice_guide.is_empty():
+            state = practice_guide
     # CALLS-01: only an explicitly accepted, still-live incident owns
     # the GPS mission target. The event itself still advances normally.
     if dispatch_board != null and is_instance_valid(free_roam_world):
@@ -2113,6 +2147,12 @@ func _process(delta: float) -> void:
         var crossing_feedback: String = riverfront_pedestrian_crossing.local_feedback()
         if not crossing_feedback.is_empty():
             state["feedback"] = crossing_feedback
+            state["scores"] = gameplay_session.metrics.scores.duplicate(true)
+            state["reputation"] = gameplay_session.metrics.reputation()
+    if is_instance_valid(market_evidence_practice):
+        var evidence_feedback: String = market_evidence_practice.local_feedback()
+        if not evidence_feedback.is_empty():
+            state["feedback"] = evidence_feedback
             state["scores"] = gameplay_session.metrics.scores.duplicate(true)
             state["reputation"] = gameplay_session.metrics.reputation()
     state["traffic"] = metrics
