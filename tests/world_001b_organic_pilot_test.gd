@@ -5,6 +5,8 @@ const Organic = preload("res://scripts/world/organic_road_geometry.gd")
 const Network = preload("res://scripts/world/city_network_definition.gd")
 const Builder = preload("res://scripts/world/junction_builder.gd")
 const Neighborhood = preload("res://scripts/world/neighborhood.gd")
+const JunctionScene = preload("res://scenes/world/four_way_junction.tscn")
+const LocalRules = preload("res://scripts/traffic/junction_priority_rules.gd")
 
 var failures: int = 0
 
@@ -47,8 +49,13 @@ func _run() -> void:
         west_t.get("junction_type", "") == Network.PRIORITY_T),
         "curve endpoint T-junction was moved or silently recontrolled")
     var graph: CivicRoadGraph = Builder.make_city_graph()
-    _assert(graph.lane_count() == 80 and graph.validate().is_empty(),
-        "pilot invalidated old road graph")
+    var expected_ids: Array[int] = []
+    for id in range(100, 180):
+        expected_ids.append(id)
+    for id in [1000,1001,1002,1003,1100,1101,1102,1103,1104,1105]:
+        expected_ids.append(id)
+    _assert(graph.lane_count() == 90 and graph.sorted_lane_ids() == expected_ids and graph.validate().is_empty(),
+        "expanded graph lost original/pilot or appended lane identities")
     for lane_id in [102, 103]:
         var lane: CivicLaneData = graph.get_lane(lane_id)
         _assert(lane != null, "pilot directed lane missing")
@@ -78,7 +85,10 @@ func _run() -> void:
             (points.size() - 1) * 6,
             "asphalt faces missing")
     var district: CivicNeighborhood = Neighborhood.new() as CivicNeighborhood
+    district.name = "Neighborhood"
     root.add_child(district)
+    var junction := JunctionScene.instantiate()
+    root.add_child(junction)
     await process_frame
     var road: StaticBody3D = district.get_node_or_null("OrganicWestRoad") as StaticBody3D
     _assert(road != null, "new collidable road missing from playable world")
@@ -86,8 +96,28 @@ func _run() -> void:
         var collider: CollisionShape3D = road.get_node_or_null("CollisionShape3D")
         _assert(collider != null and collider.shape != null,
             "asphalt road has no collision geometry")
-    _assert(district.get_node_or_null("OrganicWestTJunctionMarker") != null,
-        "live T-junction sign not present")
+    # WORLD-004 moved visual sign ownership to the actual playable junction.
+    # Verify each yielding approach at the original west T, not the old marker name.
+    var lights: Node3D = junction.get_node_or_null("OuterTrafficLights")
+    _assert(lights != null, "playable junction has no signal/sign renderer")
+    var expected_approaches: Array[String] = []
+    for out in LocalRules.outward_vectors(Organic.PILOT_TO):
+        var direction: Vector3 = (out as Vector3).normalized()
+        if LocalRules.direction_yields(direction, Organic.PILOT_TO):
+            expected_approaches.append(LocalRules.approach_from_outward(direction))
+    var actual_approaches: Array[String] = []
+    if lights != null:
+        for sign in lights.get_children():
+            if sign.name.begins_with("GiveWay_") and sign.get_meta("junction", Vector3.INF) == Organic.PILOT_TO:
+                actual_approaches.append(str(sign.get_meta("approach", "")))
+                _assert(sign.get_node_or_null("Face") is MeshInstance3D and sign.get_node_or_null("Border") is MeshInstance3D,
+                    "west T actual Give Way sign face missing")
+                _assert(sign.find_children("*", "CollisionObject3D", true, false).is_empty(),
+                    "visual T-junction sign introduced collision")
+    expected_approaches.sort()
+    actual_approaches.sort()
+    _assert(not expected_approaches.is_empty() and actual_approaches == expected_approaches,
+        "live west T-junction yielding approaches not signed exactly")
     var old_full: StaticBody3D = district.get_node_or_null("PerimeterRoad_NS_-1") as StaticBody3D
     _assert(old_full != null, "legacy road continuation missing")
     if old_full != null:
@@ -95,6 +125,7 @@ func _run() -> void:
         if old_mesh != null and old_mesh.mesh is BoxMesh:
             _assert((old_mesh.mesh as BoxMesh).size.z < 200,
                 "old straight road still fills the curved pilot segment")
+    junction.queue_free()
     district.queue_free()
     if failures == 0:
         print("CIVIC_CHAOS_WORLD_001B_ORGANIC_PILOT_PASS")

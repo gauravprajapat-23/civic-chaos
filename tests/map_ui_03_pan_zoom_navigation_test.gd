@@ -3,6 +3,7 @@ extends SceneTree
 ## Android without changing the compact minimap, actual mission route,
 ## or city positions. Tests wheel, drag, pinch, controls and screen bounds.
 const Map = preload("res://scripts/ui/civic_city_map.gd")
+const South = preload("res://scripts/world/world_005_south_riverfront.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -23,11 +24,30 @@ func _run() -> void:
     if Map.clamp_map_center(Vector2(999, -999), 5.0).distance_to(Vector2(96, -96)) > 0.01:
         _fail("zoomed full map allowed dragging past navigable boundaries")
         return
+    # Preserve the legacy helpers above, and exercise the actual expanded
+    # overview used by current MAP after WORLD-003 and WORLD-005.
+    if South.OVERVIEW_CENTER != Vector2(0, 15) or South.OVERVIEW_SPAN != 452.0:
+        _fail("documented full-city north/south overview extent changed")
+        return
+    for target in [Vector3(-120, 0, -120), Vector3(0, 0, 0),
+            Vector3(46, 0, -46), Vector3(120, 0, 120),
+            Vector3(0, 0, -211), Vector3(0, 0, 241)]:
+        var pixel: Vector2 = Map.exploration_view_project(target, area, South.OVERVIEW_CENTER, 1.0)
+        var reverse: Vector2 = Map._exploration_view_unproject(pixel, area, South.OVERVIEW_CENTER, 1.0)
+        if reverse.distance_to(Vector2(target.x, target.z)) > 0.01 or not area.grow(0.01).has_point(pixel):
+            _fail("expanded city projection loses real north/south landmarks")
+            return
+    if Map.exploration_view_clamp(Vector2(999, 999), 1.0) != South.OVERVIEW_CENTER:
+        _fail("expanded full-city overview allowed panning outside city")
+        return
+    if Map.exploration_view_clamp(Vector2(999, -999), 5.0).distance_to(Vector2(180.8, -165.8)) > 0.01:
+        _fail("expanded zoom bounds fail canonical city extent")
+        return
     var ui: CivicCityMap = Map.new() as CivicCityMap
     root.add_child(ui)
     await process_frame
     ui.set_expanded(true)
-    if not ui.large_frame.visible or ui.map_zoom != 1.0 or ui.map_center != Vector2.ZERO:
+    if not ui.large_frame.visible or ui.map_zoom != 1.0 or ui.map_center != South.OVERVIEW_CENTER:
         _fail("complete initial city overview did not open")
         return
     if ui.zoom_in_button == null or ui.zoom_out_button == null or ui.overview_button == null or ui.recenter_button == null:
@@ -58,9 +78,9 @@ func _run() -> void:
         _fail("drag panning did not move map camera")
         return
     var anchor: Vector2 = drawing.get_center() + Vector2(35, -25)
-    var world_before: Vector2 = Map.full_view_unproject(anchor, drawing, ui.map_center, ui.map_zoom)
+    var world_before: Vector2 = Map._exploration_view_unproject(anchor, drawing, ui.map_center, ui.map_zoom)
     ui.zoom_at(1.10, anchor)
-    var world_after: Vector2 = Map.full_view_unproject(anchor, drawing, ui.map_center, ui.map_zoom)
+    var world_after: Vector2 = Map._exploration_view_unproject(anchor, drawing, ui.map_center, ui.map_zoom)
     if world_before.distance_to(world_after) > 0.1:
         _fail("zoom snapped away from the cursor rather than staying anchored")
         return
@@ -128,7 +148,7 @@ func _run() -> void:
         _fail("selecting a landmark did not navigate map camera there")
         return
     ui.overview_button.pressed.emit()
-    if ui.map_zoom != 1.0 or ui.map_center != Vector2.ZERO:
+    if ui.map_zoom != 1.0 or ui.map_center != South.OVERVIEW_CENTER:
         _fail("ALL button did not restore complete city map")
         return
     ui.set_expanded(false)

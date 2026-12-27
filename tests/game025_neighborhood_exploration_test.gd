@@ -9,19 +9,26 @@ func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
-    if not Zones.valid_layout() or Zones.LOCATIONS.size() != 4:
+    var expected_ids: Array[String] = ["garden", "kiosk", "solar", "south",
+        "north_arcade", "north_depot", "riverfront_park", "station_mall"]
+    if not Zones.valid_layout() or Zones.LOCATIONS.size() != expected_ids.size():
         _fail("discovery zones overlap road axes or are incomplete")
         return
     var ids: Dictionary = {}
+    var actual_ids: Array[String] = []
     for zone in Zones.all():
         var id: String = str(zone["id"])
         if ids.has(id) or Zones.by_id(id).is_empty():
             _fail("duplicate or missing neighborhood definition")
             return
         ids[id] = true
+        actual_ids.append(id)
         if not Zones.nearby(zone["position"]).has(id):
             _fail("own zone cannot be discovered")
             return
+    if actual_ids != expected_ids:
+        _fail("authored landmark identities or ordering changed")
+        return
     if not Zones.nearby(Vector3(0, 0, 0)).is_empty():
         _fail("central crossing incorrectly triggers a district visit")
         return
@@ -52,7 +59,8 @@ func _run() -> void:
         exploration.scan_position(zone["position"])
         exploration.scan_position(zone["position"])
     var visited: Dictionary = exploration.visit_state()
-    if notices.size() != 4 or int(visited["count"]) != 4 or int(visited["total"]) != 4:
+    if (notices != expected_ids or int(visited["count"]) != expected_ids.size()
+            or int(visited["total"]) != expected_ids.size()):
         _fail("locations not discovered exactly once")
         return
     if not exploration.visit_state()["visited"].has("Community Garden"):
@@ -70,9 +78,27 @@ func _run() -> void:
         if not bool(goal.get("has_target", false)) or goal["target"] != Zones.LOCATIONS[i]["position"]:
             _fail("selected neighborhood map target differs from real zone")
             return
-        if not bool(map.route_state.get("ok", false)):
-            _fail("road graph cannot guide player to selected zone")
+        var zone: Dictionary = Zones.LOCATIONS[i]
+        var foot_only: bool = str(zone["id"]) in ["north_arcade", "north_depot"]
+        if bool(goal.get("on_foot", false)) != foot_only:
+            _fail("documented north pedestrian-only access changed")
             return
+        if foot_only:
+            if not map.route_state.is_empty() or not map.navigation_label.text.contains("On foot"):
+                _fail("pedestrian-only location invented an unsafe drivable route")
+                return
+        else:
+            var arrival: Vector3 = zone.get("arrival", zone["position"])
+            if goal.get("arrival") != arrival or not bool(map.route_state.get("ok", false)):
+                _fail("road graph cannot guide player to the authored route handoff")
+                return
+            var points: PackedVector3Array = map.route_state.get("points", PackedVector3Array())
+            if points.is_empty() or points[-1] != arrival:
+                _fail("road route fails to terminate at the actual arrival point")
+                return
+            if zone.has("walk_hint") and not map.navigation_label.text.contains(str(zone["walk_hint"])):
+                _fail("map hides the authored final pedestrian approach")
+                return
     map._select_location(-1)
     if bool(map._navigation_goal().get("has_target", false)):
         _fail("map invented a mission after returning from exploration")

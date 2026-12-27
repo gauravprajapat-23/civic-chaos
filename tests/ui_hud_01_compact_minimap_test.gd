@@ -4,6 +4,7 @@ extends SceneTree
 const Map = preload("res://scripts/ui/civic_city_map.gd")
 const HUD = preload("res://scripts/ui/civic_status_hud.gd")
 const Guide = preload("res://scripts/ui/civic_mission_guide.gd")
+const SafeLayout = preload("res://scripts/ui/civic_hud_safe_layout.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -44,10 +45,28 @@ func _run() -> void:
     var guide := Guide.new() as CivicMissionGuide
     stage.add_child(guide)
     await process_frame
-    var actual_mini: Rect2 = Map.minimap_bounds(map.get_viewport().get_visible_rect().size)
-    if map.small_frame.position.distance_to(actual_mini.position) > 1.0:
+    # The original compact helper remains covered above. Actual UI003 /
+    # MASTER-HUD004 fit uses the safe-area/exclusion planner.
+    var viewport: Vector2 = map.get_viewport().get_visible_rect().size
+    var actual_mini: Rect2 = SafeLayout.minimap(viewport)
+    if not actual_mini.has_area() or map.small_frame.position.distance_to(actual_mini.position) > 1.0:
         _fail("minimap geometry ignored live viewport")
         return
+    var safe := Rect2(Vector2(10,24), viewport - Vector2(20,42))
+    var exclusions: Array[Rect2] = [Rect2(actual_mini.position, Vector2(actual_mini.size.x, actual_mini.size.y + 48))]
+    map.set_hud_constraints(safe, exclusions)
+    var constrained: Rect2 = SafeLayout.minimap(viewport, safe, exclusions)
+    var occupied := Rect2(constrained.position, Vector2(constrained.size.x, constrained.size.y + 48))
+    if (not constrained.has_area() or map.small_frame.position.distance_to(constrained.position) > 1.0
+            or map.small_frame.size.distance_to(constrained.size) > 1.0
+            or not map.small_frame.visible or not map.map_button.visible
+            or map.map_button.position.distance_to(Vector2(constrained.position.x, constrained.end.y + 4.0)) > 1.0
+            or map.map_button.size.distance_to(Vector2(constrained.size.x, 44.0)) > 1.0
+            or not SafeLayout.usable(viewport, safe).encloses(occupied)
+            or SafeLayout.intersects_reserved(occupied, exclusions)):
+        _fail("live minimap ignores safe area or reserved controls")
+        return
+    map.set_hud_constraints(Rect2(), [])
     var state: Dictionary = {
         "mission": {"id": "market_illegal_parking", "state": "active",
             "objectives": [{"event": "owner_contacted", "target": 1}],

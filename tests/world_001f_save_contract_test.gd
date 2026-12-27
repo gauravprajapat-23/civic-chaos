@@ -17,13 +17,21 @@ func _initialize() -> void:
 
 func _run() -> void:
     var graph: CivicRoadGraph = Builder.make_city_graph()
-    _check(graph.validate().is_empty() and graph.lane_count() == 84,
-        "the legacy city graph was changed")
-    var historic_ids: Array[int] = graph.sorted_lane_ids()
-    _check(historic_ids.size() == 84 and historic_ids[0] == 100 and
-        historic_ids[79] == 179 and historic_ids[80] == 1000 and
-        historic_ids[83] == 1003,
-        "old lane identifiers are not stable")
+    var expected_prior: Array[int] = []
+    for id in range(100,180):
+        expected_prior.append(id)
+    for id in [1000,1001,1002,1003]:
+        expected_prior.append(id)
+    var prior_graph: CivicRoadGraph = Builder.make_city_graph(false, false)
+    _check(prior_graph.validate().is_empty() and prior_graph.lane_count() == 84
+        and prior_graph.sorted_lane_ids() == expected_prior,
+        "pre-expansion legacy graph IDs were changed")
+    var expected_current: Array[int] = expected_prior.duplicate()
+    for id in range(1100,1106):
+        expected_current.append(id)
+    _check(graph.validate().is_empty() and graph.lane_count() == 90
+        and graph.sorted_lane_ids() == expected_current,
+        "current graph changed old lane identifiers or appended south lanes")
     _check(Network.SCHEMA_VERSION == 1,
         "network schema unexpectedly changed without explicit migration")
 

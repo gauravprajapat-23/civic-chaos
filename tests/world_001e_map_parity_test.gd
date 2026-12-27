@@ -30,7 +30,18 @@ func _run() -> void:
             road_count += 1
         if bool(edge.get("organic_pilot", false)):
             pilot = edge
-    _check(road_count == 42, "network road inventory changed")
+    _check(road_count == 45 and Network.roads(false, false).size() == 42,
+        "documented 42 + 3 drivable road inventory changed")
+    var expected_ids: Array[int] = []
+    for id in range(100,180):
+        expected_ids.append(id)
+    for id in [1000,1001,1002,1003,1100,1101,1102,1103,1104,1105]:
+        expected_ids.append(id)
+    var actual_ids: Array[int] = []
+    for edge in roads:
+        actual_ids.append(int(edge["lane_forward"]))
+        actual_ids.append(int(edge["lane_reverse"]))
+    _check(actual_ids == expected_ids, "map lost original prefix or appended road IDs")
     var points: PackedVector3Array = pilot.get("centerline", PackedVector3Array())
     _check(points == Geometry.centerline(), "map curve differs from 3D asphalt")
     _check(points.size() >= 20 and points[0] == Geometry.PILOT_FROM and

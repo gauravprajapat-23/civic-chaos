@@ -92,24 +92,24 @@ All entries OPEN; this audit did not implement or newly execute Godot tests.
 | ID | Priority | Work | Dependency | Acceptance |
 |---|---|---|---|---|
 | CC-R00 (DONE) | P0 | Confirm exact game/repo/branch and engine decision | Owner | Preserve main and current project; no migration by assumption. |
-| CC-R01 | P0 | Four exact marker fixes, Python runner tests, current inventory gate | R00 | Positive/negative alias tests, fail-closed, 255+ exact discovered fixtures. |
-| CC-R02 | P0 | Pinned baseline import/full strict regression and four state replays | R01 | Exact clean SHA, Godot4.7.2, no engine errors/timeouts, complete inventory and logs. |
+| CC-R01 (DONE — strict source QA) | P0 | Four exact marker fixes, Python runner tests, current inventory gate | R00 | Positive/negative alias tests, fail-closed, 255+ exact discovered fixtures. |
+| CC-R02 (BLOCKED — pinned 4.7.2) | P0 | Pinned baseline import/full strict regression and four state replays | R01 | Exact clean SHA, Godot4.7.2, no engine errors/timeouts, complete inventory and logs. |
 | CC-R03 (PARTIAL — host fix verified) | P0 | Pause/modal authority, pausable gameplay | R02 | Story/Free Roam pause/map/CALLS/results; zero clock/car/walker/event changes, correct focus, one resume. |
 | CC-R04 (PARTIAL — host transaction verified) | P0 | Atomic Free Roam/player/world/checkpoint restore | R02 | Inject blocked site/staging failure; old world/ledger/disk preserved; backup explicit. |
 | CC-R05 (PARTIAL — staging recovery verified) | P0 | Stage initialization rollback, retry and exact reward | R02/R04 | All four mission transitions plus injected registration/actor failure, no forever-stall or duplicated receipts. |
 | CC-R06 (PARTIAL — host touch/Continue verified) | P0 | Mobile Save/Load/Restart/Continue | R03/R04 | Touch-only all stages, cold launch, corrupt primary backup, unsaved confirmation. |
-| CC-R07 | P0 | Analog proportional movement | R02 | 0/25/50/100%, diagonals/deadzone, keyboard unchanged, 30/60Hz. |
-| CC-R08 | P0 | Physical obstacle vs interaction semantics | R02/R07 | Parked bike, gate sweep, marker/physical collider, vehicle/pedestrian/spawn/restore clearance. |
-| CC-R09 | P1 | Player-car/bike steering, braking/reverse, movement feedback | R07/R08 | Contact/recovery, identity, camera, safe exits, old traffic correctness. |
+| CC-R07 (PARTIAL — host proportional controls) | P0 | Analog proportional movement | R02 | 0/25/50/100%, diagonals/deadzone, keyboard unchanged, 30/60Hz. |
+| CC-R08 (PARTIAL — host physical taxonomy and mission masks) | P0 | Physical obstacle vs interaction semantics | R02/R07 | Parked bike, gate sweep, marker/physical collider, vehicle/pedestrian/spawn/restore clearance. |
+| CC-R09 (PARTIAL — host car handling) | P1 | Player-car/bike steering, braking/reverse, movement feedback | R07/R08 | Contact/recovery, identity, camera, safe exits, old traffic correctness. |
 | CC-R10 | P1 | Versioned gate, parked vehicles and indoor save continuity | R04/R08/R09 | Old save migration, upstairs/downstairs, open/closed gates, parked vehicles, no phantom rider. |
-| CC-R11 | P1 | Reusable EC-02 door/interior/stair/camera kit | R08/R10 | Actual street->kitchen->upper->street route, blocked/open gate, camera. |
-| CC-R12 | P1 | EC-03 small enterable block and walk/drive/park loop | R09–11 | Continuous sidewalks, drive->park->enter->leave->remount on PC/mobile. |
-| CC-R13 | P1 | Ten proposed activity contracts and original content | R05 | Stable physical targets, safe choices, expiry/reward/state/guide definitions. |
+| CC-R11 (PARTIAL — staged kit, no live lot) | P1 | Reusable EC-02 door/interior/stair/camera kit | R08/R10 | Actual street->kitchen->upper->street route, blocked/open gate, camera. |
+| CC-R12 (OPEN — live block/device loop) | P1 | EC-03 small enterable block and walk/drive/park loop | R09–11 | Continuous sidewalks, drive->park->enter->leave->remount on PC/mobile. |
+| CC-R13 (PLANNED — contract assessment) | P1 | Ten proposed activity contracts and original content | R05 | Stable physical targets, safe choices, expiry/reward/state/guide definitions. |
 | CC-R14 | P1 | Implement 2–3 content batches, map/dispatch/guide integration | R13 | Each activity start/retry/resolve/expire/save/replay, bounded concurrency. |
 | CC-R15 | P1 | Original art/materials/character/vehicles/ambience/UI | R02/R11/R12 | Original license-reviewed assets, rendered player-height comparisons, mute/pause lifecycle. |
 | CC-R16 | P1 | Actual CPU/rendering/crowd profile then optimize | R02/R08/R12 | Same-seed/device profiles baseline+after, no safety regressions, measured 60/30 targets separately. |
-| CC-R17 | P2 | Explicit exits, docs and current acceptance record | R01 onward | No test assertions weakened, docs truthful, no stale report. |
-| CC-R18 | P0 | Complete desktop/Android release candidate verification | All applicable prior | Full strict current SHA + rendered/device playthrough, legacy save, touch/desktop, real profile, export; explicit owner approval. |
+| CC-R17 (PARTIAL — host fixture integrity + diagnostic) | P2 | Explicit exits, docs and current acceptance record | R01 onward | No test assertions weakened, docs truthful, no stale report. |
+| CC-R18 (BLOCKED — release acceptance) | P0 | Complete desktop/Android release candidate verification | All applicable prior | Full strict current SHA + rendered/device playthrough, legacy save, touch/desktop, real profile, export; explicit owner approval. |
 
 ## 6. Visual/gameplay direction
 
@@ -144,7 +144,7 @@ No Unreal .uproject/project source found in the audited tree. No install, migrat
 ## 9. Implementation status
 
 - CC-R00: DONE — owner confirmed Godot and exact project.
-- CC-R01–CC-R17: OPEN (source evidence and acceptance criteria above; no new runtime PASS yet).
+- At original audit CC-R01–CC-R17 were OPEN. The dated implementation evidence and updated status rows below supersede that initial audit snapshot; pinned/device gates remain distinct.
 - CC-R18: BLOCKED pending full pinned host and real device/release acceptance. No APK/CI/deploy without separate authorization.
 
 ### CC-R01 — runner and evidence contract (source/QA DONE; engine gate OPEN)
@@ -187,3 +187,17 @@ No Unreal .uproject/project source found in the audited tree. No install, migrat
 
 - Mission occupancy consistency dcdc4b7: new mission collision checks actual24/24 (original15/24) and all eight Free Roam site endpoint checks41/41 (original24/41), with focused original mission and combined lifecycle/free-roam tests. Parked bike is a physical obstacle for already-authorized mission targets/events; no unsafe spawn/interaction shortcut. See exact regression fixtures civic_mission_parked_bike_test and free_roam_parked_bike_site_test. This commit is the frozen 265-fixture integrated diagnostic reference, not a pinned release result.
 - Expanded exploration revealed a real gameplay-model defect: original fixture assumed four landmarks despite eight authored zone IDs; after checking the eight exact IDs and saved/legacy discovery idempotence, original model actual test exited1 at visit5 because Neighborhood Guide rejected visited>4. New recognition-only model validates 0..actual authored catalog max, preserves the original minimum four visits plus three verified civic event receipts and permits any additional valid visit. No score/reward mutation, new content, fabricated receipt or invalid count accepted. Revised fixture checks exact eight stable discoveries, duplicate/unknown/unsupported save rejection, old four-visit save restored and new four emitted once, all eight save/reload, zero-to-eight thresholds and invalid counts/forged receipts. On combined dcdc source plus only this model/test fix, actual Godot4.8 import zero errors and six strict fixtures PASS (exploration, volunteer progression, Free Roam live/director, P0 Free Roam transaction, parked-bike site). The frozen dcdc full diagnostic remains immutable and may report the old exploration failure; this later fix is separate. Pinned and native acceptance remain OPEN.
+
+### Integrated diagnostic and historical fixture reconciliation
+
+- Frozen revision dcdc4b7a8b245e03a15051fc70cc5755b140a52d: 570/570 relevant source blobs verified pre-import; full 265/265 fixtures executed in isolated cloud Godot 4.8 (not 4.7.2), **251 PASS / 14 FAIL / 0 timeouts**, all 4 deterministic state replays and intentional negative path PASS, import exit0/no engine errors. Source preflight415 files / 981 references / 115 classes / no issues. Nine import sidecars rewritten by engine, no gameplay source change. Immutable raw summary and each fixture's exact result: [dcdc host diagnostic](qa/CIVIC_CHAOS_DCDC_HOST_DIAGNOSTIC.md). Do not reinterpret subsequent targeted passes as the old run being all-green.
+- Nine historical test-only corrections verified actual strict PASS on exact dcdc gameplay source plus the separately committed recognition model (be702c), not a full newer suite: game025_neighborhood_exploration (eight stable destinations, true on-foot north, road-to-foot arrivals), map_challenge_01 (16 S-bends, migrated original endpoints/road clearance/warning sign/turn logic, only explicitly authored organic/NE curve types), map_ui_03 (old projection preserved plus exact expanded city and actual pan zoom mouse/pinch/recenter/overview), ui_hud_01 (old compact helper preserved plus real current SafeLayout rect, exclusions, actual 44px launcher), world001b/e/f and world002b (old 80/84 lane prefix and true 45/90 current inventory, live west T Give Way metadata, legacy checkpoint rejection/stage/abort, real plaza/collision constraints), world003a (one documented physical pilot home replaces a solid box, remaining 18 facades retain every geometry/collider/color/determinism invariant and six axis plus analytically required two residential roof normals). No gameplay source modified in this test-only batch.
+- Original car_art05f remains **environmental readback BLOCKED**: standalone no-game one-instance MultiMesh set/read of two different nonidentity transforms returns identity both times (buffer size0) in cloud headless renderer, and exact original source reproduces 0/20 spoke changes. Original assertion untouched. No rendered/pinned product pass inferred. Separate physics fixture corrections and lifecycle idempotent restore product fix are worker-owned; later exact branches require their own integrated acceptance.
+
+### Required rendered end-to-end Switch House acceptance (owner/device gate)
+
+1. Launch standard city and walk from street to the existing pilot house with the same player identity; park the bike at a legal clear spot without blocking sidewalks, doors, NPC paths or access to the house.
+2. Approach and use the actual gate; traverse downstairs rooms/kitchen and stairs to upstairs room, inspect camera occlusion and movement at genuine scale. Close/open gate only when clear, descend and exit to street; no jumping through collisions or teleporting.
+3. Enter the dedicated player car, drive and park beside the bike with valid full footprints, walk back toward the house. Verify no overlap, correct park orientation, wheels/door cues, visible avatar and remount affordances.
+4. Save from valid on-foot state, close the game (cold relaunch), select Continue and check exact selected generation, player and house state, parked bike/car poses and door state, original mission/receipt context, no duplicate rider or blocked recovery. Test invalid or blocked restored placement fails closed with prior state preserved. Verify both keyboard/mouse desktop and real Android touchscreen; do not use mounted saves or live state until their explicit release contract is verified.
+5. Repeat the full sequence with actual rendered daylight/lighting and real camera, accessibility/cutout and performance checks. This is a user-visible acceptance route, not verified by source host tests or a prior APK. Pinned clean-source 4.7.2 and device proof remain separate; no release, publishing or APK build authorized by this plan.

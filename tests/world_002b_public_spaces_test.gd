@@ -1,6 +1,6 @@
 extends SceneTree
 ## WORLD-002B: grounded public spaces are non-colliding and do not
-## interfere with the 40-edge physical city, plots, or legacy scene nodes.
+## interfere with the original 40-edge physical city, later appended roads, plots, or legacy scene nodes.
 const World = preload("res://scripts/world/neighborhood.gd")
 const Spaces = preload("res://scripts/world/world_002_public_spaces.gd")
 const Buildings = preload("res://scripts/world/world_002_building_layout.gd")
@@ -43,7 +43,8 @@ func _run() -> void:
             _check(not Spaces.overlaps(bounds, footprint, 1.0),
                 "plaza overlaps building collision footprint")
     var roads := Network.roads()
-    _check(roads.size() == 42, "network road inventory changed")
+    _check(roads.size() == 45 and Network.roads(false,false).size() == 42,
+        "documented 42 + 3 road inventory changed")
     var lane_ids: Dictionary = {}
     var organic_count: int = 0
     for road in roads:
@@ -53,8 +54,15 @@ func _run() -> void:
             organic_count += 1
             _check((road["centerline"] as PackedVector3Array) == Organic.centerline(),
                 "organic west S-bend modified")
-    _check(lane_ids.size() == 84 and organic_count == 1,
+    var exact_ids: Array[int] = []
+    for id in range(100,180):
+        exact_ids.append(id)
+    for id in [1000,1001,1002,1003,1100,1101,1102,1103,1104,1105]:
+        exact_ids.append(id)
+    _check(lane_ids.size() == 90 and organic_count == 1,
         "save-compatible lane IDs or organic road changed")
+    for id in exact_ids:
+        _check(lane_ids.has(id), "missing original or appended lane ID %d" % id)
     var neighborhood: CivicNeighborhood = World.new() as CivicNeighborhood
     root.add_child(neighborhood)
     await process_frame
