@@ -16,7 +16,7 @@ const SKILLS := [
     ["queue", "Wait your turn", "Join the queue at the tail. If you step aside, rejoin behind the waiting shoppers and wait until they are served."],
     ["zebra_yield", "Give pedestrians space", "Stop for the pedestrian at the marked crossing."],
     ["emergency_yield", "Make room for emergency services", "Yield safely to the simulated emergency vehicle."],
-    ["lane", "Respect lane direction", "Keep to the indicated side on the fictional driving route."],
+    ["lane", "Respect lane, speed and space", "Keep to the indicated side and the displayed training limit. Leave clear space ahead; stop when blocked and continue only when clear."],
     ["pedestrian_crossing", "Cross safely on foot", "At the marked crossing, check both directions, wait for a clear route, then cross to the opposite curb."]
 ]
 # id prefix, suffix, exact kind, receipt reason, resolution cause, mission, skill
@@ -39,7 +39,9 @@ const LOCAL := {
     "station_mall_queue:rejoined_tail_after_interruption": ["station_mall_fair_queue_rejoined_visible_tail", "queue", "Station Mall tail rejoin and earlier shoppers served"],
     "riverfront_priority:waited_for_pedestrian": ["riverfront_zebra_wait", "zebra_yield"],
     "riverfront_priority:yielded_for_ambulance": ["riverfront_ambulance_yield", "emergency_yield"],
-    "riverfront_driving:kept_left": ["riverfront_kept_left", "lane"],
+    "riverfront_driving:kept_left": ["riverfront_kept_left", "lane", "Riverfront lane-direction practice"],
+    "riverfront_speed:controlled_eastbound": ["riverfront_controlled_speed_eastbound", "lane", "Riverfront controlled eastbound route"],
+    "riverfront_speed:controlled_westbound": ["riverfront_controlled_speed_westbound", "lane", "Riverfront controlled westbound route"],
     "riverfront_driving:parked_clear": ["riverfront_parked_clear", "parking"],
     "riverfront_pedestrian:crossed_northbound": ["riverfront_pedestrian_safe_crossing_northbound", "pedestrian_crossing", "Riverfront northbound crossing"],
     "riverfront_pedestrian:crossed_southbound": ["riverfront_pedestrian_safe_crossing_southbound", "pedestrian_crossing", "Riverfront southbound crossing"],
