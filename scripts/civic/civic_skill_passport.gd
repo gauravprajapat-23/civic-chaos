@@ -5,7 +5,7 @@ extends RefCounted
 ## Historical Free Roam receipts identify KIND, not the exact site; never infer
 ## a variant from a seed, instance, current location, or generic receipt count.
 const SKILLS := [
-    ["footpath", "Keep footpaths clear", "Inspect and report a blocked walking route."],
+    ["footpath", "Keep footpaths clear", "Inspect evidence; report actual walking-route obstruction and leave safely stored items alone."],
     ["traffic_report", "Report traffic hazards", "Observe the hazard and let the authorized team reopen the road."],
     ["parking", "Park without blocking access", "Keep walking routes clear; seek help safely when a vehicle blocks them."],
     ["clean_space", "Care for shared spaces", "Collect safe litter and use the marked disposal point."],
@@ -40,7 +40,9 @@ const LOCAL := {
     "riverfront_driving:kept_left": ["riverfront_kept_left", "lane"],
     "riverfront_driving:parked_clear": ["riverfront_parked_clear", "parking"],
     "riverfront_pedestrian:crossed_northbound": ["riverfront_pedestrian_safe_crossing_northbound", "pedestrian_crossing", "Riverfront northbound crossing"],
-    "riverfront_pedestrian:crossed_southbound": ["riverfront_pedestrian_safe_crossing_southbound", "pedestrian_crossing", "Riverfront southbound crossing"]
+    "riverfront_pedestrian:crossed_southbound": ["riverfront_pedestrian_safe_crossing_southbound", "pedestrian_crossing", "Riverfront southbound crossing"],
+    "market_evidence:verified_north_near": ["market_evidence_verified_comparison_near", "footpath", "Market evidence comparison (near)"],
+    "market_evidence:verified_north_far": ["market_evidence_verified_comparison_far", "footpath", "Market evidence comparison (far)"]
 }
 
 static func _whole(value: Variant) -> bool:

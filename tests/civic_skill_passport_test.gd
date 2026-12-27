@@ -2,6 +2,7 @@ extends SceneTree
 
 const Passport = preload("res://scripts/civic/civic_skill_passport.gd")
 const Course = preload("res://scripts/civic/riverfront_pedestrian_crossing.gd")
+const Evidence = preload("res://scripts/civic/market_evidence_practice.gd")
 var checks: int = 0
 var failures: int = 0
 var metrics := CivicCityMetrics.new()
@@ -109,6 +110,23 @@ func _run() -> void:
     var bad := _row(Passport.overview(malformed,incidents,missions),"pedestrian_crossing")
     check(bad["last_game_effect"].is_empty(),"malformed delta unavailable, not zero or bonus")
     check(_row(Passport.overview(crossing,incidents,missions),"pedestrian_crossing")["last_game_effect"]["safety"] == 5,"repeated review never changes audited effect")
+    var prior_footpath := Passport.overview(old_metrics,old_incidents,missions)
+    check(_row(prior_footpath,"footpath")["demonstrated"],"existing story footpath credited")
+    check(old_metrics.apply_outcome(Evidence.RECEIPTS[0],105,{"trust":Evidence.VERIFIED_TRUST},Evidence.REASONS[0]),"verified near comparison")
+    check(old_metrics.apply_outcome(Evidence.RECEIPTS[1],106,{"trust":Evidence.VERIFIED_TRUST},Evidence.REASONS[1]),"verified far comparison")
+    var compared := Passport.overview(old_metrics,old_incidents,missions)
+    check(compared["practiced"] == prior_footpath["practiced"] and compared["total"] == 13,"near/far share prior footpath category")
+    check(_row(compared,"footpath")["verified_actions"] == 3 and _row(compared,"footpath")["contexts"] == ["Story mission","Market evidence comparison (near)","Market evidence comparison (far)"],"exact comparison contexts retained")
+    check(_row(compared,"footpath")["last_game_effect"]["trust"] == Evidence.VERIFIED_TRUST,"last observed comparison not cumulative")
+    check(_row(compared,"shelter_access") == _row(prior_footpath,"shelter_access"),"no shelter overlap")
+    var comparison_only := CivicCityMetrics.new()
+    check(comparison_only.apply_outcome(Evidence.RECEIPTS[0],100,{"trust":5},Evidence.REASONS[1]),"wrong comparison reason fixture")
+    check(Passport.overview(comparison_only,incidents,missions)["practiced"] == 0,"mismatched near/far rejected")
+    check(comparison_only.apply_outcome(Evidence.RECEIPTS[1],101,{"trust":5},Evidence.REASONS[1]),"only far verified standalone receipt")
+    var standalone := Passport.overview(comparison_only,incidents,missions)
+    check(standalone["practiced"] == 1 and _row(standalone,"footpath")["verified_actions"] == 1 and _row(standalone,"footpath")["contexts"] == ["Market evidence comparison (far)"],"only actual comparison credited once")
+    check(not comparison_only.apply_outcome(Evidence.RECEIPTS[1],102,{"trust":5},Evidence.REASONS[1]),"actual receipt replay blocked")
+    check(Passport.overview(comparison_only,incidents,missions) == standalone,"replayed comparison cannot inflate skill")
     print("CIVIC_SKILL_PASSPORT: %d checks, %d failures" % [checks,failures])
     if failures == 0:
         print("CIVIC_CHAOS_CIVIC_SKILL_PASSPORT_PASS")
