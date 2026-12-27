@@ -40,17 +40,46 @@ func _run() -> void:
         _fail("no eastbound red approach fixture")
         return
     var candidate := CivicVehicleAgent.new()
-    candidate.route = PackedInt32Array([east_lane.lane_id])
+    candidate.feedback_enabled = false
+    root.add_child(candidate)
+    var profile := Profile.new()
+    var outgoing := graph.outgoing_legal_lanes(east_lane.lane_id, profile.vehicle_mask)
+    if outgoing.is_empty() or not candidate.configure(graph, PackedInt32Array([east_lane.lane_id,outgoing[0]]), profile):
+        _fail("active central signal fixture could not configure a legal exit route")
+        return
     candidate.lane_distance_m = east_lane.length_m() - 7.0
     var before: Dictionary = spawner.apply_stop_line_observation(candidate, {"detected": false})
     if not bool(before.get("detected", false)) or str(spawner._observation_hold_reason.get(candidate.get_instance_id(), "")) != "red_signal":
         _fail("red signal was not labeled from its own stopping decision")
         return
     signals.advance_fixed(7.0)
+    if signals.aspect_for_approach("E") != "green":
+        _fail("fixture did not reach actual eastbound green")
+        return
     var after: Dictionary = spawner.apply_stop_line_observation(candidate, {"detected": false})
     if bool(after.get("detected", false)) or str(spawner._observation_hold_reason.get(candidate.get_instance_id(), "")) != "":
         _fail("green signal kept stale red label")
         return
+    # Green does not override a real blocked exit. Distinguish stale red
+    # from a genuine downstream hold, and prove it clears when exit space returns.
+    var outbound := CivicVehicleAgent.new()
+    outbound.feedback_enabled = false
+    root.add_child(outbound)
+    if not outbound.configure(graph, PackedInt32Array([outgoing[0]]),Profile.new()):
+        _fail("could not configure actual outbound road user")
+        return
+    outbound.lane_distance_m = CivicCentralIntersectionPriority.EXIT_CLEARANCE_M + 0.2
+    spawner.register_road_user(outbound)
+    var blocked: Dictionary = spawner.apply_stop_line_observation(candidate, {"detected": false})
+    if not bool(blocked.get("detected",false)) or str(spawner._observation_hold_reason.get(candidate.get_instance_id(),"")) != "central_outbound_blocked":
+        _fail("green must report real downstream exit block, never stale red")
+        return
+    outbound.lane_distance_m = CivicCentralIntersectionPriority.OUTBOUND_QUEUE_CLEARANCE_M + 1.0
+    var released: Dictionary = spawner.apply_stop_line_observation(candidate, {"detected": false})
+    if bool(released.get("detected",false)) or str(spawner._observation_hold_reason.get(candidate.get_instance_id(),"")) != "":
+        _fail("cleared actual downstream exit left a stale stop label")
+        return
+    outbound.free()
     candidate.free()
     spawner.queue_free()
 

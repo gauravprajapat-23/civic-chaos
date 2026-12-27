@@ -51,11 +51,18 @@ func _run() -> void:
     if not bike.footprint_clear_at(bike.global_position, bike.global_rotation.y, [player.get_rid()]):
         _fail("legitimate road support blocks parked bike footprint")
         return
-    if not player._rider_place_clear(bike.global_position):
-        _fail("legitimate ground support blocks rider standing capsule")
+    # A parked bike now owns a separate real full-footprint solid. A plain
+    # capsule query must reject that physical body. The actual mount transfer
+    # is allowed to exclude ONLY its selected target, not arbitrary obstacles.
+    if player._rider_place_clear(bike.global_position):
+        _fail("parked motorcycle solid was wrongly treated as clear standing space")
         return
-    if not player._rider_transfer_clear(player.global_position, bike.global_position):
-        _fail("legitimate road support blocks short mount transfer")
+    var target_only: Array[RID] = [bike.parked_obstacle_rid()]
+    if not player._rider_place_clear(bike.global_position, player.RIDER_CLEARANCE_MASK, target_only):
+        _fail("legitimate unnamed ground support blocks rider standing capsule after excluding only own bike")
+        return
+    if not player._rider_transfer_clear(player.global_position, bike.global_position, player.RIDER_CLEARANCE_MASK, target_only):
+        _fail("legitimate unnamed road support blocks short mount transfer after excluding only own bike")
         return
     if not player.mount_bike(bike):
         _fail("bike cannot remount over unnamed road collision")

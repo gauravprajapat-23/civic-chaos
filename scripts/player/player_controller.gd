@@ -515,7 +515,9 @@ static func bike_next_speed(speed: float, throttle: float, boost: bool,
     return move_toward(speed, target, rate * delta)
 
 func _advance_bike(delta: float) -> void:
-    var controls := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+    # The mobile stick already applies its radial deadzone. Preserve small
+    # combined throttle/steer strengths instead of dead-zoning them twice.
+    var controls := Input.get_vector("move_left", "move_right", "move_forward", "move_back", 0.0)
     # Use independent action strengths so keyboard S is not cancelled by a
     # sticky analog forward input. Android still uses joystick down.
     var throttle: float = bike_throttle_input(
