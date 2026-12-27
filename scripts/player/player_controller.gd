@@ -67,8 +67,8 @@ static func bike_steering_delta(axis: float, signed_speed: float, delta: float) 
         BIKE_MAX_LATERAL_ACCEL_MPS2 / speed)
     return -clampf(axis, -1.0, 1.0) * yaw_rate * delta * signf(signed_speed)
 var ridden_bike: CivicRideableBike
-const RIDER_CLEARANCE_MASK := 1 | 4 | 8
-const CAR_EXIT_CLEARANCE_MASK := RIDER_CLEARANCE_MASK | 16 # Bike shares the interaction layer.
+const RIDER_CLEARANCE_MASK := 1 | 4 | 8 | 32 # Parked motorcycle solids, never interaction-only markers.
+const CAR_EXIT_CLEARANCE_MASK := RIDER_CLEARANCE_MASK
 var city_car: CivicDriveableCityCar
 var _car_exit_lock := 0.0
 var _car_saved_layer := 2
@@ -178,12 +178,14 @@ func _physics_process(delta: float) -> void:
             Input.is_action_pressed("sprint"))
         global_position = city_car.global_position
         return
-    var input_vector := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+    ## Mobile joystick already applies its radial deadzone before supplying strengths.
+    ## Do not apply the default action deadzone a second time or quantize partial input.
+    var input_vector := Input.get_vector("move_left", "move_right", "move_forward", "move_back", 0.0)
     var forward := -camera.global_transform.basis.z
     var right := camera.global_transform.basis.x
     forward.y = 0.0
     right.y = 0.0
-    var direction := (right.normalized() * input_vector.x + forward.normalized() * -input_vector.y).normalized()
+    var direction := (right.normalized() * input_vector.x + forward.normalized() * -input_vector.y).limit_length(1.0)
     var target_speed := walk_speed * (sprint_multiplier if Input.is_action_pressed("sprint") else 1.0)
     var target_velocity := direction * target_speed
     velocity.x = move_toward(velocity.x, target_velocity.x, acceleration * delta)
@@ -305,12 +307,12 @@ func mount_bike(bike: CivicRideableBike) -> bool:
     if not bike.footprint_clear_at(bike_origin, parked_heading, [get_rid()]):
         interaction_message.emit("Bike is blocked by a car, pedestrian or wall.")
         return false
-    if not _rider_place_clear(bike_origin):
+    if not _rider_place_clear(bike_origin, RIDER_CLEARANCE_MASK, [bike.parked_obstacle_rid()]):
         interaction_message.emit("No safe standing room to reach the bike seat.")
         return false
     # A short mount transfer is permitted only when the path between
     # the walker and seat is clear; it cannot pass through a traffic car.
-    if not _rider_transfer_clear(global_position, bike_origin):
+    if not _rider_transfer_clear(global_position, bike_origin, RIDER_CLEARANCE_MASK, [bike.parked_obstacle_rid()]):
         interaction_message.emit("Walk around the obstruction before mounting.")
         return false
     var old_pos: Vector3 = global_position
@@ -408,7 +410,8 @@ func _bike_worksite_clear() -> bool:
 
 ## Reusable rider capsule test; physical riding and walking remain
 ## world-only for move_and_slide(), with NPC collision query enforcement.
-func _rider_place_clear(at: Vector3, clearance_mask: int = RIDER_CLEARANCE_MASK) -> bool:
+func _rider_place_clear(at: Vector3, clearance_mask: int = RIDER_CLEARANCE_MASK,
+        excluding: Array[RID] = []) -> bool:
     var body := get_node_or_null("CollisionShape3D") as CollisionShape3D
     if body == null or body.shape == null:
         return false
@@ -417,15 +420,14 @@ func _rider_place_clear(at: Vector3, clearance_mask: int = RIDER_CLEARANCE_MASK)
     query.transform = Transform3D(body.global_transform.basis,
         at + global_basis * body.position)
     query.collision_mask = clearance_mask
-    query.exclude = [get_rid()]
+    var omitted: Array[RID] = excluding.duplicate()
+    omitted.append(get_rid())
+    query.exclude = omitted
     query.margin = 0.02
     var hits: Array[Dictionary] = get_world_3d().direct_space_state.intersect_shape(query, 16)
     for hit in hits:
         var obstacle := hit.get("collider") as CollisionObject3D
         if obstacle == null:
-            continue
-        # Layer 16 also contains nonblocking civic interaction markers.
-        if (obstacle.collision_layer & RIDER_CLEARANCE_MASK) == 0 and not (obstacle is CivicRideableBike):
             continue
         if (obstacle.collision_layer & 1) == 0:
             return false
@@ -446,11 +448,11 @@ func _rider_place_clear(at: Vector3, clearance_mask: int = RIDER_CLEARANCE_MASK)
     return true
 
 func _rider_transfer_clear(start: Vector3, finish: Vector3,
-        clearance_mask: int = RIDER_CLEARANCE_MASK) -> bool:
+        clearance_mask: int = RIDER_CLEARANCE_MASK, excluding: Array[RID] = []) -> bool:
     var delta: Vector3 = finish - start
     var steps: int = maxi(1, int(ceil(delta.length() / 0.3)))
     for step in range(1, steps + 1):
-        if not _rider_place_clear(start.lerp(finish, float(step) / float(steps)), clearance_mask):
+        if not _rider_place_clear(start.lerp(finish, float(step) / float(steps)), clearance_mask, excluding):
             return false
     return true
 
@@ -696,7 +698,7 @@ func _try_place_on_ground(requested: Vector3) -> bool:
     query.transform = Transform3D(
         collider.global_transform.basis, placement + collider.position
     )
-    query.collision_mask = 1 | 4 | 8
+    query.collision_mask = RIDER_CLEARANCE_MASK
     query.exclude = [get_rid()]
     query.margin = 0.015
     if not space.intersect_shape(query, 8).is_empty():
@@ -707,8 +709,8 @@ func _try_place_on_ground(requested: Vector3) -> bool:
     return true
 
 ## Player/body collision stays world-only. Do NOT make cars or parked
-## bikes floors. Explicit horizontal sweep also protects parked bike layer
-## 16 from the walking player's world-only CharacterBody collision mask.
+## bikes floors. Explicit horizontal sweep also protects parked bike solids
+## (layer 32) without treating interaction-only markers as obstacles.
 ## Mounted motion takes its separate complete bike-footprint path.
 ## Sweep at current and predicted heights to prevent jumping through bikes.
 func _limit_horizontal_actor_motion(delta: float) -> void:
@@ -726,7 +728,7 @@ func _limit_horizontal_actor_motion(delta: float) -> void:
         query.transform = Transform3D(collider.global_transform.basis,
             collider.global_position + Vector3.UP * y_offset)
         query.motion = horizontal_motion
-        query.collision_mask = 4 | 16
+        query.collision_mask = 4 | 32
         query.exclude = [get_rid()]
         query.margin = 0.02
         # Already overlapping? Never drive *deeper* into that body;
@@ -758,7 +760,7 @@ func _limit_horizontal_actor_motion(delta: float) -> void:
     overhead.transform = Transform3D(collider.global_transform.basis,
         global_position + Vector3.UP * 0.45)
     overhead.motion = horizontal_motion
-    overhead.collision_mask = 4 | 16
+    overhead.collision_mask = 4 | 32
     overhead.exclude = [get_rid()]
     overhead.margin = 0.015
     for overlap in space.intersect_shape(overhead, 8):
@@ -796,12 +798,12 @@ func _recover_vehicle_descent_overlap() -> void:
     var probe := PhysicsShapeQueryParameters3D.new()
     probe.shape = collider.shape
     probe.transform = collider.global_transform
-    probe.collision_mask = 4
+    probe.collision_mask = 4 | 32
     probe.exclude = [get_rid()]
     probe.margin = 0.015
     for hit in space.intersect_shape(probe, 8):
-        var vehicle_body := hit.get("collider") as StaticBody3D
-        if vehicle_body == null or (vehicle_body.collision_layer & 4) == 0:
+        var vehicle_body := hit.get("collider") as CollisionObject3D
+        if vehicle_body == null or (vehicle_body.collision_layer & (4 | 32)) == 0:
             continue
         var car_shape := vehicle_body.get_node_or_null("CollisionShape3D") as CollisionShape3D
         if car_shape == null or not (car_shape.shape is BoxShape3D):
@@ -826,7 +828,7 @@ func _recover_vehicle_descent_overlap() -> void:
             var check := PhysicsShapeQueryParameters3D.new()
             check.shape = collider.shape
             check.transform = placement
-            check.collision_mask = 1 | 4 | 8
+            check.collision_mask = RIDER_CLEARANCE_MASK
             check.exclude = [get_rid()]
             check.margin = 0.015
             if space.intersect_shape(check, 8).is_empty():

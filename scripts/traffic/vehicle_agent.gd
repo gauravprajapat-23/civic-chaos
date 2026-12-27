@@ -163,10 +163,12 @@ func advance_fixed(delta: float) -> void:
             stop_requested or speed_mps < 0.15 or desired_speed < 0.6 or
             speed_before - speed_mps > 0.5 * delta)
     if is_instance_valid(feedback):
+        # A red signal, parked lead car or ordinary requested stop is not
+        # an emergency alert. Show the accepted motion, including zero.
         if feedback.has_method("observe_displacement"):
-            feedback.call("observe_displacement", accepted_travel, delta, active, stop_requested)
+            feedback.call("observe_displacement", accepted_travel, delta, active, false)
         elif feedback.has_method("observe_vehicle"):
-            feedback.call("observe_vehicle", speed_mps, active, stop_requested)
+            feedback.call("observe_vehicle", accepted_travel / delta, active, false)
 
 ## Guard physical vehicles against player, pedestrian and other car penetration.
 ## Abstract Node3D agents used in deterministic unit tests have no collider;
@@ -263,7 +265,7 @@ func footprint_blocked_at(vehicle_transform: Transform3D) -> bool:
     var query := PhysicsShapeQueryParameters3D.new()
     query.shape = collider.shape
     query.transform = shape_transform
-    query.collision_mask = 1 | 2 | 4 | 8
+    query.collision_mask = 1 | 2 | 4 | 8 | 32
     query.exclude = [body.get_rid()]
     query.margin = 0.02
     var car_bottom: float = shape_transform.origin.y - 0.6
@@ -301,7 +303,7 @@ func _record_physics_blocker(obstacle: CollisionObject3D, fallback: String) -> v
         last_physics_hold_reason = "pedestrian"
     elif layer & 2:
         last_physics_hold_reason = "player"
-    elif layer & 4:
+    elif layer & (4 | 32):
         last_physics_hold_reason = "lead_vehicle"
     else:
         last_physics_hold_reason = fallback

@@ -19,11 +19,12 @@ var _mount_blend := 1.0
 
 func _ready() -> void:
     collision_layer = 4 | 16
-    collision_mask = 1 | 2 | 4 | 8 | 16
+    collision_mask = 1 | 2 | 4 | 8 | 32
     add_to_group("civic_driveable_cars")
     _shape = BoxShape3D.new()
     _shape.size = Vector3(WIDTH, 1.77, LENGTH)
     var body := CollisionShape3D.new()
+    body.name = "CollisionShape3D"
     body.shape = _shape
     body.position = BODY_CENTER
     add_child(body)
@@ -121,7 +122,7 @@ func can_enter(actor: CollisionObject3D) -> bool:
     if absf(local.x) < WIDTH * 0.5 or absf(local.z) > 1.30 or absf(local.y) > 0.45:
         return false
     var ray := PhysicsRayQueryParameters3D.create(actor.global_position+Vector3.UP*1.12,
-        to_global(Vector3(signf(local.x)*0.82,1.12,0.12)), 1 | 4 | 8 | 16, [actor.get_rid(),get_rid()])
+        to_global(Vector3(signf(local.x)*0.82,1.12,0.12)), 1 | 4 | 8 | 32, [actor.get_rid(),get_rid()])
     return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
 
 func seat_driver(actor: Node3D, appearance: Node3D) -> bool:

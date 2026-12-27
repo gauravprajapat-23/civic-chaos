@@ -693,7 +693,7 @@ func _swept_path_blocked(index: int, from_position: Vector3, to_position: Vector
         return true
     var query := PhysicsShapeQueryParameters3D.new()
     query.shape = collider.shape
-    query.collision_mask = 1 | 4 # Solid city/vehicles only; people handled with personal-space rules.
+    query.collision_mask = 1 | 4 | 32 # Solid city/vehicles/parked bikes; people use personal-space rules.
     query.exclude = [walker.get_rid()]
     query.margin = 0.015
     var distance: float = (to_position - from_position).length()
@@ -710,8 +710,8 @@ func _swept_path_blocked(index: int, from_position: Vector3, to_position: Vector
             var obstacle := hit.get("collider") as CollisionObject3D
             if obstacle == null:
                 continue
-            if (obstacle.collision_layer & 4) != 0:
-                return true # Solid vehicle.
+            if (obstacle.collision_layer & (4 | 32)) != 0:
+                return true # Solid vehicle or parked motorcycle.
             # Roads, terrain and sidewalks are floor surfaces, not obstacles.
             # A capsule grazing their top surface must not freeze the NPC.
             var obstacle_shape := obstacle.get_node_or_null("CollisionShape3D") as CollisionShape3D

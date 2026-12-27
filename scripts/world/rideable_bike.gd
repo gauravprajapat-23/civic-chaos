@@ -11,6 +11,7 @@ const FOOTPRINT_SIZE: Vector3 = Vector3(1.15, 1.55, 3.05)
 const FOOTPRINT_CENTER: Vector3 = Vector3(0.0, 1.12, -0.05)
 const FOOTPRINT_MARGIN: float = 0.035
 var _footprint_shape: BoxShape3D
+var _parked_obstacle: StaticBody3D
 var _rider_sensing_body: StaticBody3D
 var _rider_sensing_collision: CollisionShape3D
 var rider: Node3D
@@ -38,6 +39,22 @@ func _ready() -> void:
     _make_visuals()
     _footprint_shape = BoxShape3D.new()
     _footprint_shape.size = FOOTPRINT_SIZE
+    # Keep the old USE body on layer 16. This separate full-length physical
+    # body gives traffic, walkers and gates a real obstacle without making
+    # every civic interaction marker into a wall. Mounted sensing remains 2.
+    _parked_obstacle = StaticBody3D.new()
+    _parked_obstacle.name = "ParkedBikeSolid"
+    _parked_obstacle.collision_layer = 32
+    _parked_obstacle.collision_mask = 0
+    var solid := CollisionShape3D.new()
+    solid.name = "CollisionShape3D"
+    solid.shape = _footprint_shape
+    solid.position = FOOTPRINT_CENTER
+    _parked_obstacle.add_child(solid)
+    add_child(_parked_obstacle)
+
+func parked_obstacle_rid() -> RID:
+    return _parked_obstacle.get_rid() if is_instance_valid(_parked_obstacle) else RID()
 
 func _part(part_name: String, dimensions: Vector3, at: Vector3,
         color: Color) -> MeshInstance3D:
@@ -535,12 +552,14 @@ func _make_footprint_query(world_origin: Vector3, yaw: float,
     var basis := Basis(Vector3.UP, yaw)
     query.transform = Transform3D(basis, world_origin + basis * FOOTPRINT_CENTER)
     query.motion = motion
-    query.collision_mask = 1 | 2 | 4 | 8 | 16
+    query.collision_mask = 1 | 2 | 4 | 8 | 32
     query.margin = FOOTPRINT_MARGIN
     var omit: Array[RID] = excluding.duplicate()
-    # Own parked interaction shape must not block a legitimate mount;
-    # other parked bikes/civic street posts remain real clearance hazards.
+    # Own parked obstacle must not block a legitimate mount; other
+    # parked bikes and solid city furniture remain clearance hazards.
     omit.append(get_rid())
+    if is_instance_valid(_parked_obstacle):
+        omit.append(_parked_obstacle.get_rid())
     if is_instance_valid(_rider_sensing_body):
         omit.append(_rider_sensing_body.get_rid())
     # The road beneath the tires is support, not a horizontal obstacle.
@@ -757,6 +776,8 @@ func mount_to(player: Node3D) -> bool:
     _wheel_roll_total = 0.0
     reset_ride_visuals()
     collision_layer = 0
+    if is_instance_valid(_parked_obstacle):
+        _parked_obstacle.collision_layer = 0
     enable_rider_sensing()
     _mounted_rider_visual = CivicMotorcycleRiderRig.new()
     _mounted_rider_visual.name = "MountedRiderRig"
@@ -779,6 +800,8 @@ func park() -> bool:
     reparent(home_parent)
     disable_rider_sensing()
     collision_layer = 16
+    if is_instance_valid(_parked_obstacle):
+        _parked_obstacle.collision_layer = 32
     set_braking(false)
     rider = null
     if is_instance_valid(_ride_label):
