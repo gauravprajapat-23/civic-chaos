@@ -271,6 +271,6 @@ func _run()->void:
     c=main.station_mall_queue_practice
     check(not c.active and c._ledger.processed_events.has(Habits.MALL_EVENT) and not c._ledger.processed_events.has(Queue.RECEIPT) and c._start.visible,"historical original-only Continue unlocks fresh practice without invented award")
     _clean();main.free()
-    if failures==0:print("CIVIC_CHAOS_EDU_M4_FAIR_QUEUE_PASS checks=%d failures=0"%checks)
+    if failures==0:print("CIVIC_CHAOS_EDU_M4_QUEUE_PRACTICE_PASS checks=%d failures=0"%checks)
     else:print("CIVIC_EDU_M4_FAIR_QUEUE_FAIL checks=%d failures=%d"%[checks,failures])
     quit(1 if failures else 0)
