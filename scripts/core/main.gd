@@ -37,6 +37,7 @@ const RiverfrontDriving = preload("res://scripts/civic/riverfront_driving.gd")
 const RiverfrontPedestrianCrossing = preload("res://scripts/civic/riverfront_pedestrian_crossing.gd")
 const MarketEvidencePractice = preload("res://scripts/civic/market_evidence_practice.gd")
 const RiverfrontHabits = preload("res://scripts/civic/riverfront_habits.gd")
+const RiverfrontSortingPractice = preload("res://scripts/civic/riverfront_sorting_practice.gd")
 const VolunteerProgression = preload("res://scripts/civic/volunteer_progression.gd")
 const SaveRepo = preload("res://scripts/core/save_repository.gd")
 const CheckpointTransaction = preload("res://scripts/core/checkpoint_transaction.gd")
@@ -58,6 +59,7 @@ var mission_guide: CivicMissionGuide
 var city_map: CivicCityMap
 var exploration_world: CivicLivingCityExploration
 var riverfront_habits: CivicRiverfrontHabits
+var riverfront_sorting_practice: CivicRiverfrontSortingPractice
 var riverfront_driving: CivicRiverfrontDriving
 var riverfront_pedestrian_crossing: CivicRiverfrontPedestrianCrossing
 var market_evidence_practice: CivicMarketEvidencePractice
@@ -274,6 +276,16 @@ func _setup_riverfront_habits() -> void:
     add_child(riverfront_habits)
     if riverfront_habits.configure(player, gameplay_session, park, mall):
         riverfront_habits.feedback_changed.connect(_on_interaction_message)
+        if is_instance_valid(park):
+            var practice:=RiverfrontSortingPractice.new() as CivicRiverfrontSortingPractice
+            practice.name="RiverfrontSortingPractice"
+            add_child(practice)
+            if practice.configure(player,gameplay_session,park,{"recycle":riverfront_habits._targets.get("recycle"),"rubbish":riverfront_habits._targets.get("rubbish")}):
+                riverfront_sorting_practice=practice
+                riverfront_habits.sorting_practice=practice
+                practice.feedback_changed.connect(_on_interaction_message)
+            else:
+                practice.queue_free()
 
 ## Roadside player action, independent of campaign mission progression.
 ## Does not change signals, pedestrian ownership or physical road agents.
@@ -796,9 +808,12 @@ func _load_gameplay_checkpoint(selected: Variant = null) -> bool:
     # Preserve its exact live attempt until the original transaction either
     # commits or rolls back; never silently lose it on rejected restore.
     var token: Dictionary = market_evidence_practice.suspend_for_checkpoint() if is_instance_valid(market_evidence_practice) else {}
+    var sorting_token: Dictionary = riverfront_sorting_practice.checkpoint_token() if is_instance_valid(riverfront_sorting_practice) else {}
     var loaded: bool = _load_gameplay_checkpoint_impl(selected)
     if is_instance_valid(market_evidence_practice):
         market_evidence_practice.finish_checkpoint(token,loaded)
+    if is_instance_valid(riverfront_sorting_practice):
+        riverfront_sorting_practice.finish_checkpoint(sorting_token,loaded)
     return loaded
 
 func _load_gameplay_checkpoint_impl(selected: Variant = null) -> bool:
@@ -1701,6 +1716,9 @@ func _refresh_mission_guide() -> void:
         var practice_guide: Dictionary = market_evidence_practice.guidance_state()
         if not practice_guide.is_empty():
             state = practice_guide
+    if is_instance_valid(riverfront_sorting_practice):
+        var sorting_guide: Dictionary = riverfront_sorting_practice.guidance_state()
+        if not sorting_guide.is_empty(): state=sorting_guide
     # CALLS-01: only an explicitly accepted, still-live incident owns
     # the GPS mission target. The event itself still advances normally.
     if dispatch_board != null and is_instance_valid(free_roam_world):
@@ -2137,6 +2155,12 @@ func _process(delta: float) -> void:
             state["feedback"] = habit_feedback
             state["scores"] = gameplay_session.metrics.scores.duplicate(true)
             state["reputation"] = gameplay_session.metrics.reputation()
+    if is_instance_valid(riverfront_sorting_practice):
+        var sorting_feedback: String = riverfront_sorting_practice.local_feedback()
+        if not sorting_feedback.is_empty():
+            state["feedback"]=sorting_feedback
+            state["scores"]=gameplay_session.metrics.scores.duplicate(true)
+            state["reputation"]=gameplay_session.metrics.reputation()
     if is_instance_valid(riverfront_driving):
         var driving_feedback: String = riverfront_driving.local_feedback()
         if not driving_feedback.is_empty():

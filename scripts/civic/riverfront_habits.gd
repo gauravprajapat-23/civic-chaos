@@ -26,6 +26,7 @@ var _park: Node3D
 var _mall: Node3D
 var _targets: Dictionary = {}
 var _carrying_can: bool = false
+var sorting_practice: CivicRiverfrontSortingPractice
 var _queue: Queue = Queue.NOT_JOINED
 var _wait_time: float = 0.0
 var _shopper: Node3D
@@ -124,6 +125,7 @@ func _refresh_props() -> void:
     if _targets.has("can"):
         _targets["can"].set_available(not _carrying_can and not _park_done())
         _targets["recycle"].label.text = "CAN RECYCLED" if _park_done() else "CANS & BOTTLES"
+        if is_instance_valid(sorting_practice): sorting_practice.refresh_bin_labels()
     if _targets.has("join"):
         _targets["join"].label.text = "QUEUE COMPLETE" if _mall_done() else (
             "WAIT HERE" if _queue == Queue.WAITING else
@@ -140,6 +142,7 @@ func _activate(actor: Node, action: String) -> void:
         return
     _sync_ledger()
     if action in ["can", "rubbish", "recycle"]:
+        if action!="can" and is_instance_valid(sorting_practice) and sorting_practice.use_bin(actor,action): return
         _park_action(action)
     elif action in ["join", "desk"]:
         _mall_action(action)
