@@ -150,6 +150,8 @@ func _run() -> void:
     await frames(120)
     expect(not course._van_active and ledger.processed_events.size() == saved_events,
         "repeat approach cannot spawn a completed drill or farm rewards")
+    var audio: CivicAudio = world.get_node("CivicAudio")
+    expect(await audio.drain_owned_audio(), "actual scene-owned playback released before deliberate immediate quit")
     world.free()
     print("RIVERFRONT_RIGHT_OF_WAY %d checks, %d failures" % [checks,failures])
     quit(0 if failures == 0 else 1)

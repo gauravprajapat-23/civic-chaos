@@ -6,6 +6,41 @@ const Sfx = preload("res://scripts/core/civic_audio_sfx.gd")
 const DEFAULT_PATH := "user://civic_audio.cfg"
 const MIN_STEP_DISTANCE := 0.85
 const MAX_WALK_STEP_DELTA := 0.5
+# Godot AudioServer releases stopped playbacks asynchronously. The
+# ordinary window-close path drains only these scene-owned effects, with
+# a bounded fallback rather than relying on immediate process shutdown.
+const EXIT_DRAIN_MAX_MSEC := 500
+const EXIT_GROUP := &"civic_owned_audio"
+const EXIT_LEASE_META := &"civic_audio_exit_policy"
+const EXIT_REQUEST_META := &"civic_audio_exit_requested"
+signal shutdown_drain_finished(released: bool)
+
+## Independent of a leaving Main scene and of simulation-time scaling:
+## keep only weak playback handles, wait on real monotonic time, and always
+## complete the normal window-close request by the bounded deadline.
+class OwnedAudioExitDrain extends Node:
+    var _playbacks: Array[WeakRef] = []
+    var _initiator: WeakRef
+    var _deadline: int
+    func configure(initiator: CivicAudio, playbacks: Array[WeakRef], deadline: int) -> void:
+        _initiator = weakref(initiator)
+        _playbacks = playbacks.duplicate()
+        _deadline = deadline
+        process_mode = Node.PROCESS_MODE_ALWAYS
+    func _process(_delta: float) -> void:
+        var live: Array[WeakRef] = []
+        for item in _playbacks:
+            if item.get_ref() != null:
+                live.append(item)
+        _playbacks = live
+        var released: bool = live.is_empty()
+        if not released and Time.get_ticks_msec() < _deadline:
+            return
+        set_process(false)
+        var initiator := _initiator.get_ref() as CivicAudio
+        if is_instance_valid(initiator):
+            initiator.shutdown_drain_finished.emit(released)
+        get_tree().quit()
 var settings_path: String = DEFAULT_PATH
 var volume: float = 0.65
 var muted: bool = false
@@ -25,6 +60,9 @@ var _cue_counts: Dictionary = {}
 var _mute_button: CheckButton
 var _volume_slider: HSlider
 var _settings_status: Label
+var _owned_playbacks: Array[WeakRef] = []
+var _shutdown_pending: bool = false
+var _owns_exit_lease: bool = false
 
 func _ready() -> void:
     process_mode = Node.PROCESS_MODE_ALWAYS
@@ -45,16 +83,21 @@ func _ready() -> void:
         _bind_mission(child)
     _build_preferences_controls()
     _sync_volume()
+    _acquire_exit_policy()
 
 func _exit_tree() -> void:
     if _preferences_pending:
         _persist_preferences()
-    _stop_all()
+    _release_owned_streams()
+    _owned_playbacks.clear()
+    _release_exit_policy()
     if get_tree() != null and get_tree().node_added.is_connected(_bind_mission):
         get_tree().node_added.disconnect(_bind_mission)
 
 func _notification(what: int) -> void:
-    if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+    if what == NOTIFICATION_WM_CLOSE_REQUEST and _owns_exit_lease and is_inside_tree():
+        _request_window_close()
+    elif what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
         _foreground = false
         _set_suspended(true)
     elif what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_APPLICATION_RESUMED:
@@ -88,7 +131,7 @@ func _on_vehicle_changed(_active: bool) -> void:
     _trigger("mount", 0.18)
 
 func _can_sound() -> bool:
-    return is_inside_tree() and not get_tree().paused and _foreground and not muted and volume > 0.0
+    return is_inside_tree() and not _shutdown_pending and not get_tree().paused and _foreground and not muted and volume > 0.0
 
 func _trigger(kind: String, cooldown: float) -> bool:
     if not _can_sound() or not _voices.has(kind):
@@ -97,7 +140,9 @@ func _trigger(kind: String, cooldown: float) -> bool:
         return false
     _last_emit[kind] = _clock
     _cue_counts[kind] = int(_cue_counts.get(kind, 0)) + 1
-    (_voices[kind] as AudioStreamPlayer).play()
+    var voice := _voices[kind] as AudioStreamPlayer
+    voice.play()
+    _track_owned_playback(voice)
     return true
 
 func _physics_process(delta: float) -> void:
@@ -126,6 +171,7 @@ func _physics_process(delta: float) -> void:
         engine.pitch_scale = 0.75 + clampf(speed / 15.0, 0.0, 1.0) * 0.7
         if not engine.playing:
             engine.play()
+            _track_owned_playback(engine)
         return
     engine.stop()
     # Steps follow accepted grounded displacement, not input or velocity.
@@ -152,6 +198,113 @@ func _stop_all() -> void:
     for voice in _voices.values():
         if is_instance_valid(voice):
             (voice as AudioStreamPlayer).stop()
+
+## All tracked playback references are weak: the audio server remains the
+## owner. Forget released references, not live ones, across repeated cues.
+func _prune_playbacks() -> int:
+    var live: Array[WeakRef] = []
+    for item in _owned_playbacks:
+        if item.get_ref() != null:
+            live.append(item)
+    _owned_playbacks = live
+    return live.size()
+
+func _track_owned_playback(voice: AudioStreamPlayer) -> void:
+    _prune_playbacks()
+    if not is_instance_valid(voice) or not voice.has_stream_playback():
+        return
+    var playback: AudioStreamPlayback = voice.get_stream_playback()
+    if playback == null:
+        return
+    for item in _owned_playbacks:
+        if item.get_ref() == playback:
+            return
+    _owned_playbacks.append(weakref(playback))
+
+func _release_owned_streams() -> void:
+    _stop_all()
+    for voice in _voices.values():
+        if is_instance_valid(voice):
+            (voice as AudioStreamPlayer).stream = null
+
+func _begin_owned_shutdown() -> void:
+    if _shutdown_pending:
+        return
+    _shutdown_pending = true
+    # Capture currently active playback handles before stopping, including
+    # a looping engine. No external audio objects are traversed or stopped.
+    for voice in _voices.values():
+        if is_instance_valid(voice):
+            _track_owned_playback(voice as AudioStreamPlayer)
+    _suspended = true
+    _walk_distance = 0.0
+    _has_position = false
+    _release_owned_streams()
+
+## Explicit lifecycle used by actual window close and by callers that
+## intentionally terminate immediately after a game scene. The original
+## playback objects must actually be reclaimed; a direct engine quit
+## with pending AudioServer mix/fade is outside the app's control.
+func drain_owned_audio() -> bool:
+    _begin_owned_shutdown()
+    var deadline: int = Time.get_ticks_msec() + EXIT_DRAIN_MAX_MSEC
+    var tree := get_tree()
+    while _prune_playbacks() > 0 and tree != null and Time.get_ticks_msec() < deadline:
+        await tree.process_frame
+    return _prune_playbacks() == 0
+
+func _acquire_exit_policy() -> void:
+    var tree := get_tree()
+    if tree == null or _owns_exit_lease:
+        return
+    var lease: Dictionary = tree.get_meta(EXIT_LEASE_META, {})
+    if lease.is_empty():
+        lease = {"owners": 0, "previous": tree.auto_accept_quit}
+    lease["owners"] = int(lease["owners"]) + 1
+    tree.set_meta(EXIT_LEASE_META, lease)
+    tree.auto_accept_quit = false
+    add_to_group(EXIT_GROUP)
+    _owns_exit_lease = true
+    if tree.has_meta(EXIT_REQUEST_META):
+        # A scene created during the bounded close may not start new audio.
+        _begin_owned_shutdown()
+
+func _release_exit_policy() -> void:
+    if not _owns_exit_lease:
+        return
+    _owns_exit_lease = false
+    var tree := get_tree()
+    if tree == null:
+        return
+    var lease: Dictionary = tree.get_meta(EXIT_LEASE_META, {})
+    if lease.is_empty():
+        return
+    var remaining: int = int(lease["owners"]) - 1
+    if remaining <= 0:
+        if not tree.has_meta(EXIT_REQUEST_META):
+            tree.auto_accept_quit = bool(lease["previous"])
+        tree.remove_meta(EXIT_LEASE_META)
+    else:
+        lease["owners"] = remaining
+        tree.set_meta(EXIT_LEASE_META, lease)
+
+func _request_window_close() -> void:
+    var tree := get_tree()
+    if tree == null or tree.has_meta(EXIT_REQUEST_META):
+        return
+    tree.set_meta(EXIT_REQUEST_META, true)
+    var playbacks: Array[WeakRef] = []
+    for owner in tree.get_nodes_in_group(EXIT_GROUP):
+        if owner is CivicAudio:
+            var audio := owner as CivicAudio
+            audio._begin_owned_shutdown()
+            playbacks.append_array(audio._owned_playbacks)
+    var drain := OwnedAudioExitDrain.new()
+    drain.name = "CivicOwnedAudioExitDrain"
+    drain.configure(self, playbacks, Time.get_ticks_msec() + EXIT_DRAIN_MAX_MSEC)
+    # Defer adding the root-owned coordinator until the window
+    # notification finishes its traversal. No simulation-time fallback.
+    tree.root.call_deferred("add_child", drain)
 
 func _sync_volume() -> void:
     for voice in _voices.values():

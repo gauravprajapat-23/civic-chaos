@@ -250,6 +250,8 @@ func _run()->void:
     for i in range(130):await physics_frame
     _stop();Input.action_press("jump");await _frames(60);_stop()
     check(driver.city_car==car and driver.global_position.x>2 and c.phase==Speed.Phase.IDLE and not c._ledger.processed_events.has(Speed.EAST_RECEIPT) and not c._ledger.processed_events.has(Speed.WEST_RECEIPT),"actual supported car drives across segment but motorcycle lesson correctly does not grant")
+    var final_audio: CivicAudio = main.get_node("CivicAudio")
+    check(await final_audio.drain_owned_audio(),"actual final owned car playback released before deliberate immediate quit")
     _clean();main.free()
     if failures==0:print("CIVIC_CHAOS_EDU_M5_CONTROLLED_SPEED_PASS checks=%d failures=0"%checks)
     else:print("CIVIC_EDU_M5_CONTROLLED_SPEED_FAIL checks=%d failures=%d"%[checks,failures])

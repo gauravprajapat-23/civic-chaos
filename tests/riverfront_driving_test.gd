@@ -119,6 +119,8 @@ func _run() -> void:
     var saved := CivicCityMetrics.new()
     expect(saved.restore(ledger.snapshot()) and saved.processed_events.has(Drive.LANE_EVENT)
         and saved.processed_events.has(Drive.PARK_EVENT), "ledger preserves both lessons on restore")
+    var audio: CivicAudio = world.get_node("CivicAudio")
+    expect(await audio.drain_owned_audio(), "actual scene-owned playback released before deliberate immediate quit")
     world.free()
     print("RIVERFRONT_DRIVING %d checks, %d failures" % [checks,failures])
     quit(1 if failures > 0 else 0)
