@@ -1,9 +1,13 @@
 class_name CivicDoorCheckpoint
 extends RefCounted
 ## Stable, versioned door registry for a single Main scene. Missing record is
-## a legacy caller decision; an explicitly supplied record must cover every
-## currently registered door exactly once. Never infer a door from its path.
-const SCHEMA_VERSION: int = 1
+## a legacy caller decision. V1 contains exactly the historic pilot gate;
+## V2 contains exactly both known live venues. Never infer identity from a
+## path or let a newer door silently invalidate an older verified generation.
+const SCHEMA_VERSION: int = 2
+const PILOT_ID: String = "pilot_house/front_gate"
+const GROCER_ID: String = "southeast_corner_grocer/entrance"
+const GROCER_V1_DEFAULT_OPEN: bool = true
 const GROUP: StringName = &"checkpoint_doors"
 const MAX_DOORS: int = 16
 
@@ -30,6 +34,10 @@ static func _registry(scope: Node) -> Dictionary:
         if known.has(key) or known.size() >= MAX_DOORS:
             return {}
         known[key] = {"node": node, "venue_id": identity["venue_id"], "door_id": identity["door_id"]}
+    # A missing shipped venue, extra registered ID or duplicate registry
+    # must fail closed rather than generating an incomplete V2 document.
+    if known.size() != 2 or not known.has(PILOT_ID) or not known.has(GROCER_ID):
+        return {}
     return {"known": known}
 
 static func capture(scope: Node) -> Dictionary:
@@ -53,14 +61,19 @@ static func _parse(raw: Variant, scope: Node) -> Dictionary:
     if not (raw is Dictionary):
         return {}
     var data: Dictionary = raw
-    if data.size() != 2 or not (data.get("schema_version") is int or data.get("schema_version") is float) or float(data["schema_version"]) != float(SCHEMA_VERSION) or not (data.get("doors") is Array):
+    if data.size() != 2 or not (data.get("schema_version") is int or data.get("schema_version") is float) or not (data.get("doors") is Array):
         return {}
+    var version: float = float(data["schema_version"])
+    if version != 1.0 and version != float(SCHEMA_VERSION):
+        return {}
+    var legacy_v1: bool = version == 1.0
     var registry: Dictionary = _registry(scope)
     if registry.is_empty():
         return {}
     var known: Dictionary = registry["known"]
     var records: Array = data["doors"]
-    if records.size() != known.size() or records.size() > MAX_DOORS:
+    var expected_count: int = 1 if legacy_v1 else known.size()
+    if records.size() != expected_count or records.size() > MAX_DOORS:
         return {}
     var selected: Dictionary = {}
     for raw_entry in records:
@@ -70,9 +83,19 @@ static func _parse(raw: Variant, scope: Node) -> Dictionary:
         if entry.size() != 3 or not _safe_id(entry.get("venue_id")) or not _safe_id(entry.get("door_id")) or not (entry.get("opened") is bool):
             return {}
         var key: String = _key(entry["venue_id"], entry["door_id"])
-        if selected.has(key) or not known.has(key):
+        if selected.has(key) or not known.has(key) or (legacy_v1 and key != PILOT_ID):
             return {}
         selected[key] = entry["opened"]
+    if not selected.has(PILOT_ID):
+        return {}
+    if legacy_v1:
+        # Explicit authored default for the newly shipped entrance; never
+        # inherit whatever its current state happens to be on warm restore.
+        # The returned target still goes through the full actual leaf/sweep
+        # preflight below; migration does not force a door through any actor.
+        selected[GROCER_ID] = GROCER_V1_DEFAULT_OPEN
+    elif not selected.has(GROCER_ID):
+        return {}
     return {"known": known, "selected": selected}
 
 static func validate_record(raw: Variant, scope: Node) -> bool:

@@ -12,6 +12,7 @@ const World002Layout = preload("res://scripts/world/world_002_building_layout.gd
 const World002Facades = preload("res://scripts/world/world_002_facade_identity.gd")
 const South = preload("res://scripts/world/world_005_south_riverfront.gd")
 const PilotHouse = preload("res://scripts/world/world_007_pilot_house.gd")
+const CornerGrocer = preload("res://scripts/world/world_008_corner_grocer.gd")
 const NorthYard = preload("res://scripts/world/world_003_north_yard.gd")
 const CityInfill = preload("res://scripts/world/city_block_infill.gd")
 const World002Spaces = preload("res://scripts/world/world_002_public_spaces.gd")
@@ -109,6 +110,10 @@ func rebuild() -> void:
         info.name = "DistrictInfoPoint"
         info.position = Vector3(road_half + sidewalk_width + 1.0, 0.2, -12)
         add_child(info)
+    # EC-03: one independently cleared, stable-ID venue. Append only.
+    if CityRoadLayout.valid_district_dimensions(district_extent,road_width) and is_equal_approx(sidewalk_width,2.0):
+        if CornerGrocer.build(self,district_extent,road_width,sidewalk_width) == null:
+            push_warning("Corner grocer lot no longer clears existing city geometry; venue not registered")
 
 ## MAP-CHALLENGE-01: warning stripes, chevrons and roadside S-bend
 ## boards match the lane graph. These are visual-only: no collider or

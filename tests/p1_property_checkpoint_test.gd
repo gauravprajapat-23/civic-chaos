@@ -113,8 +113,9 @@ func _run() -> void:
     var car: CivicDriveableCityCar = main.get_node("PilotPracticeCar")
     var bike: CivicRideableBike = main.get_node("PilotPracticeBike")
     var initial_parked: Dictionary = _parked(main)
-    if initial_parked.is_empty() or initial_parked["vehicles"].size() != 5 or _door_state(main).get("doors", []).size() != 1 or not gate.call("checkpoint_open"):
-        _fail("actual authored Main registry did not expose five parked identities and pilot open gate")
+    var initial_doors: Dictionary = _door_state(main)
+    if initial_parked.is_empty() or initial_parked["vehicles"].size() != 5 or initial_doors.get("schema_version", 0) != 2 or initial_doors.get("doors", []).size() != 2 or initial_doors["doors"][0] != {"venue_id":"pilot_house","door_id":"front_gate","opened":true} or initial_doors["doors"][1] != {"venue_id":"southeast_corner_grocer","door_id":"entrance","opened":true} or not gate.call("checkpoint_open"):
+        _fail("actual authored Main registry did not expose five parked identities and both known open V2 doors")
         return
     if not await _drive_car(main, car) or not await _ride_bike(main, bike):
         _fail("actual drive/ride and safe parking could not produce moved vehicle poses")
