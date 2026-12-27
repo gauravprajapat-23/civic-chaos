@@ -164,38 +164,94 @@ func _pose_driver(delta: float) -> void:
         leg.rotation = Vector3(1.13+side*0.04,0,0)
     _wheel.rotation.z = -_steer * 0.62
 
-## Reject rotation penetration, then sweep translation in the physics engine.
-## The car is supported by the existing road/ground, never by a pedestrian.
-func advance(delta: float, steer: float, throttle: float, brake: bool, boost: bool) -> void:
-    if not has_driver():
+## Verify the actual swept orientation and tyre support before each motion.
+## Only the dedicated player car pays for these bounded queries; NPC traffic
+## still uses its existing fixed-step lane and footprint simulation.
+const TYRE_X := 0.86
+const FRONT_AXLE_Z := -1.15
+const REAR_AXLE_Z := 1.17
+const MAX_STEP_HEIGHT := 0.23
+const TURN_CORNER_SAMPLE_M := 0.035
+const TRAVEL_SUPPORT_SAMPLE_M := 0.25
+const MAX_SWEEP_SAMPLES := 64
+
+func _supported_ground(at: Vector3, heading: Basis) -> Vector3:
+    var centre := ground_at(at)
+    if not centre.is_finite():
+        return Vector3.INF
+    for x in [-TYRE_X, TYRE_X]:
+        for z in [FRONT_AXLE_Z, REAR_AXLE_Z]:
+            var wheel_at := centre + heading * Vector3(x, 0.0, z)
+            var wheel_ground := ground_at(wheel_at)
+            if not wheel_ground.is_finite() or absf(wheel_ground.y - centre.y) > MAX_STEP_HEIGHT:
+                return Vector3.INF
+    return centre
+
+func _try_turn(yaw: float) -> void:
+    if is_zero_approx(yaw):
         return
+    var corner_radius := Vector2(WIDTH * 0.5, LENGTH * 0.5).length()
+    var samples := maxi(1, int(ceil(absf(yaw) * corner_radius / TURN_CORNER_SAMPLE_M)))
+    if samples > MAX_SWEEP_SAMPLES:
+        return # Reject an unbounded hitch instead of skipping angular collision coverage.
+    var original := global_basis
+    var probe := PhysicsShapeQueryParameters3D.new()
+    probe.shape = _shape
+    probe.collision_mask = collision_mask
+    probe.exclude = [get_rid()]
+    var turned := original
+    for step in range(1, samples + 1):
+        turned = original.rotated(Vector3.UP, yaw * float(step) / float(samples)).orthonormalized()
+        probe.transform = Transform3D(turned, global_position + BODY_CENTER)
+        if not get_world_3d().direct_space_state.intersect_shape(probe, 1).is_empty():
+            return
+        if not _supported_ground(global_position, turned).is_finite():
+            return
+    global_basis = turned
+
+func _travel_support(shift: Vector3) -> Vector3:
+    var samples := maxi(1, int(ceil(shift.length() / TRAVEL_SUPPORT_SAMPLE_M)))
+    if samples > MAX_SWEEP_SAMPLES:
+        return Vector3.INF
+    var previous_y := global_position.y
+    var support := Vector3.INF
+    for step in range(1, samples + 1):
+        var at := global_position + shift * float(step) / float(samples)
+        at.y = previous_y
+        support = _supported_ground(at, global_basis)
+        if not support.is_finite() or absf(support.y - previous_y) > MAX_STEP_HEIGHT:
+            return Vector3.INF
+        previous_y = support.y
+    if absf(support.y - global_position.y) > MAX_STEP_HEIGHT:
+        return Vector3.INF
+    return support
+
+func advance(delta: float, steer: float, throttle: float, brake: bool, boost: bool) -> void:
+    if not has_driver() or not is_finite(delta) or delta <= 0.0 or not is_finite(steer) or not is_finite(throttle):
+        return
+    steer = clampf(steer, -1.0, 1.0)
+    throttle = clampf(throttle, -1.0, 1.0)
     var target := throttle * ((10.5 if boost else 9.0) if throttle > 0.0 else 2.8)
     var accel := 13.0 if brake else (2.7 if is_zero_approx(throttle) else 4.9)
     speed_mps = move_toward(speed_mps, 0.0 if brake else target, accel * delta)
-    _steer = move_toward(_steer,steer,delta*8.0)
+    _steer = move_toward(_steer, steer, delta * 8.0)
     if absf(speed_mps) > 0.02:
-        var yaw := -_steer * signf(speed_mps) * minf(1.0,absf(speed_mps)*0.42) * delta * 1.70
-        var turned := global_basis.rotated(Vector3.UP,yaw).orthonormalized()
-        var probe := PhysicsShapeQueryParameters3D.new()
-        probe.shape = _shape
-        probe.transform = Transform3D(turned,global_position+BODY_CENTER)
-        probe.collision_mask = collision_mask
-        probe.exclude = [get_rid()]
-        if get_world_3d().direct_space_state.intersect_shape(probe,1).is_empty():
-            global_basis = turned
-        var shift := -global_basis.z*speed_mps*delta
-        var future := global_position+shift
-        var support := ground_at(future)
-        if support.is_finite() and absf(support.y-global_position.y) <= 0.23:
-            var contact := move_and_collide(Vector3(shift.x,support.y-global_position.y,shift.z))
+        var yaw := -_steer * signf(speed_mps) * minf(1.0, absf(speed_mps) * 0.42) * delta * 1.70
+        _try_turn(yaw)
+        var shift := -global_basis.z * speed_mps * delta
+        var support := _travel_support(shift)
+        if support.is_finite():
+            var before := global_position
+            var contact := move_and_collide(Vector3(shift.x, support.y - before.y, shift.z))
+            var accepted := Vector2(global_position.x - before.x, global_position.z - before.z).length() * signf(speed_mps)
             for tire in _wheels:
-                tire.rotate_x(speed_mps*delta/0.35)
+                tire.rotate_x(accepted / 0.35)
             if contact != null:
                 speed_mps = 0.0
         else:
             speed_mps = 0.0
     for front in _front_knuckles:
-        front.rotation.y = -_steer*0.38
+        front.rotation.y = -_steer * 0.38
     _pose_driver(delta)
 
 func ground_at(at: Vector3) -> Vector3:
