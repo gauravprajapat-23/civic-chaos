@@ -4,6 +4,7 @@ extends RefCounted
 ## No reward or metric mutations belong in this model.
 
 const CHECKPOINT_VERSION: int = 1
+const Passport = preload("res://scripts/civic/civic_skill_passport.gd")
 const MISSION_IDS: Array[String] = [
     "market_footpath_intro",
     "market_wrong_way_live",
@@ -145,6 +146,13 @@ static func scorecard(civic: Variant, traffic: Variant, parking: Variant,
         mission_results.append({"id": id, "title": MISSION_TITLES[index],
             "status": "Completed", "reward": reward})
     var reputation: int = int(total / DIMENSIONS.size())
+    # A separate read-only view must not alter the established unlock or score contract.
+    var passport: Dictionary = {}
+    var metrics_copy := CivicCityMetrics.new()
+    var incidents_copy := CivicIncidentManager.from_snapshot(c["incidents"])
+    var missions_copy := CivicMissionManager.new()
+    if incidents_copy != null and metrics_copy.restore(c["metrics"]) and missions_copy.restore(c["missions"]):
+        passport = Passport.overview(metrics_copy, incidents_copy, missions_copy)
     return {
         "unlocked": true,
         "title": "MARKET CHOWK | DISTRICT RESTORED",
@@ -155,5 +163,6 @@ static func scorecard(civic: Variant, traffic: Variant, parking: Variant,
         "scores": displayed_scores,
         "reputation": reputation,
         "rating": _rank(reputation),
-        "reward_total": reward_total
+        "reward_total": reward_total,
+        "skill_passport": passport
     }

@@ -11,6 +11,8 @@ var summary_label: Label
 var ranking_label: Label
 var mission_label: Label
 var reward_label: Label
+var passport_summary: Label
+var passport_details: Label
 var dimension_labels: Dictionary = {}
 var dimension_bars: Dictionary = {}
 var continue_button: Button
@@ -80,6 +82,9 @@ func _ready() -> void:
     mission_label = _text_line(stack, "CAMPAIGN RECORD", 15)
     reward_label = _text_line(stack, "Mission points", 16)
     _text_line(stack, "The roads are open, the footpath is clear, and the market is clean. The district is yours to explore.", 14)
+    passport_summary = _text_line(stack, "", 16)
+    passport_summary.name = "SkillPassportSummary"
+    passport_summary.hide()
     continue_button = Button.new()
     continue_button.name = "EnterFreeRoam"
     continue_button.text = "CONTINUE IN FREE ROAM"
@@ -93,6 +98,9 @@ func _ready() -> void:
     replay_button.custom_minimum_size = Vector2(320, 45)
     replay_button.pressed.connect(_confirm_replay)
     stack.add_child(replay_button)
+    passport_details = _text_line(stack, "", 14)
+    passport_details.name = "SkillPassportDetails"
+    passport_details.hide()
 
     replay_confirmation = ConfirmationDialog.new()
     replay_confirmation.title = "Replay the Civic Chaos story?"
@@ -154,10 +162,28 @@ func present(report: Dictionary) -> bool:
                 str(mission.get("title", "Mission")), int(mission.get("reward", 0))])
     mission_label.text = "COMPLETED CAMPAIGN\n" + "\n".join(rows)
     reward_label.text = "Total earned mission points: %d" % int(report.get("reward_total", 0))
+    _render_passport(report.get("skill_passport", {}))
     backdrop.visible = true
     review_button.visible = false
     continue_button.grab_focus()
     return true
+
+func _render_passport(data: Variant) -> void:
+    passport_summary.hide()
+    passport_details.hide()
+    if not data is Dictionary or data.is_empty() or not data.get("skills") is Array:
+        return
+    passport_summary.text = "CIVIC SKILL PASSPORT | %d / %d practiced" % [int(data.get("practiced", 0)), int(data.get("total", 0))]
+    passport_summary.show()
+    var lines: Array[String] = []
+    for row in data["skills"]:
+        if not row is Dictionary:
+            continue
+        var status: String = "Practiced" if row.get("demonstrated") == true else "Try next"
+        var tip: String = str(row.get("practice_tip", ""))
+        lines.append("%s • %s\n%s" % [status, str(row.get("title", "")), tip])
+    passport_details.text = "YOUR PRACTICE RECORD\n" + "\n\n".join(lines) + "\n\n" + str(data.get("note", ""))
+    passport_details.show()
 
 func dismiss() -> void:
     if backdrop != null:

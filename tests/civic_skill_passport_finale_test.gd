@@ -1,0 +1,73 @@
+extends SceneTree
+const Campaign = preload("res://scripts/civic/district_campaign.gd")
+const Passport = preload("res://scripts/civic/civic_skill_passport.gd")
+const Finale = preload("res://scripts/ui/district_finale.gd")
+var checks := 0
+var failures := 0
+
+func _initialize() -> void:
+    call_deferred("_run")
+
+func check(ok: bool, label: String) -> void:
+    checks += 1
+    if not ok:
+        failures += 1
+        push_error(label)
+
+func _run() -> void:
+    var incidents := CivicIncidentManager.new()
+    var metrics := CivicCityMetrics.new()
+    var missions := CivicMissionManager.new()
+    var ids: Array[int] = []
+    for i in range(Passport.STORY.size()):
+        var row: Array = Passport.STORY[i]
+        var tick: int = 10 + i * 10
+        var id: int = incidents.create_incident(row[2],700+i,tick-2,"real_story_fixture")["id"]
+        ids.append(id)
+        check(incidents.transition(id,CivicIncidentManager.INTERVENTION,tick-1,"verified_action"),"story intervention")
+        check(incidents.transition(id,CivicIncidentManager.RESOLVED,tick,row[4]),"story resolution")
+        check(missions.register_mission({"id":row[5],"reward":50,"objectives":[{"event":"verified","target":1}]}),"register")
+        check(missions.start(row[5]),"start")
+        check(missions.record_event(row[5],"verified"),"complete")
+        check(missions.claim_reward(row[5])==50,"claim")
+        check(metrics.apply_outcome("%s:%d:%s" % [row[0],id,row[1]],tick,{"trust":1},row[3]),"receipt")
+    var civic := {"finished":true,"incident_id":ids[0],"metrics":metrics.snapshot(),"missions":missions.snapshot(),"incidents":incidents.snapshot()}
+    var traffic := {"finished":true,"incident_id":ids[1]}
+    var parking := {"finished":true,"incident_id":ids[2]}
+    var cleanup := {"finished":true,"incident_id":ids[3]}
+    var evidence_before: Dictionary = civic.duplicate(true)
+    var report := Campaign.scorecard(civic,traffic,parking,cleanup)
+    check(report.get("skill_passport",{}).get("practiced")==4, "authoritative story report")
+    check(report.get("reward_total")==200 and report.get("mission_count")==4, "score contract")
+    check(civic == evidence_before,"read only report")
+    var finale := Finale.new() as CivicDistrictFinale
+    root.add_child(finale)
+    await process_frame
+    check(not finale.present(report),"locked finale cannot present")
+    finale.set_unlocked(true)
+    check(finale.present(report),"open actual finale")
+    check(finale.passport_summary.visible and finale.passport_summary.text.contains("4 / 12"),"visible practice counter")
+    check(finale.passport_details.visible and finale.passport_details.text.contains("Practiced • Keep footpaths clear"),"actual practiced skill visible")
+    check(finale.passport_details.text.contains("Try next • Wait your turn"),"unpracticed visible")
+    check(finale.passport_details.text.contains("In-game practice only"),"honest educational framing")
+    var selected := {"count":0}
+    finale.continue_selected.connect(func(): selected["count"] += 1)
+    finale.continue_button.pressed.emit()
+    check(selected["count"] == 1,"original action still works")
+    finale.dismiss()
+    check(not finale.is_open() and finale.review_button.visible,"review button still works")
+    check(metrics.apply_outcome("riverfront_habits:waited_turn",50,{"trust":5},"station_mall_queue_respected"),"new practice")
+    civic["metrics"] = metrics.snapshot()
+    var reviewed := Campaign.scorecard(civic,traffic,parking,cleanup)
+    check(finale.present(reviewed),"reopen updated scorecard")
+    check(finale.passport_summary.text.contains("5 / 12") and finale.passport_details.text.contains("Practiced • Wait your turn"),"refresh not stale")
+    finale.dismiss()
+    var old_report: Dictionary = report.duplicate(true)
+    old_report.erase("skill_passport")
+    check(finale.present(old_report),"legacy report stays usable")
+    check(not finale.passport_summary.visible and not finale.passport_details.visible,"legacy report cannot show stale learning")
+    finale.queue_free()
+    print("Civic Skill Passport finale: %d checks, %d failures" % [checks,failures])
+    if failures == 0:
+        print("CIVIC_CHAOS_CIVIC_SKILL_PASSPORT_FINALE_PASS")
+    quit(1 if failures else 0)
