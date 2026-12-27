@@ -15,6 +15,9 @@ var retry_stage_button: Button
 var confirmation: ConfirmationDialog
 var _state: Dictionary = {}
 var guide_frame: MarginContainer
+var guide_scroll: ScrollContainer
+var guide_stack: VBoxContainer
+var recovery_actions: BoxContainer
 
 ## QA-01: fit the mission guide inside small phone viewports.
 ## On narrow displays use a compact upper-right strip above the touch controls.
@@ -40,6 +43,14 @@ func _fit() -> void:
     guide_frame.offset_right = bounds.end.x - get_viewport().get_visible_rect().size.x
     guide_frame.offset_top = bounds.position.y
     guide_frame.offset_bottom = bounds.end.y
+    if recovery_actions != null:
+        recovery_actions.vertical = bounds.size.x < 320.0
+    if guide_stack != null and objective_label != null and mission_label != null:
+        # Very short screens prioritize the next action; the full mission
+        # title remains reachable by the same vertical scroll.
+        var first: Label = objective_label if bounds.size.y < 100.0 else mission_label
+        if first.get_index() != 0:
+            guide_stack.move_child(first, 0)
 
 
 func _ready() -> void:
@@ -55,38 +66,42 @@ func _ready() -> void:
     panel.name = "GuidePanel"
     panel.mouse_filter = Control.MOUSE_FILTER_PASS
     guide_frame.add_child(panel)
-    var scroll := ScrollContainer.new()
-    scroll.name = "MissionGuideScroll"
-    scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-    scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-    panel.add_child(scroll)
-    var stack := VBoxContainer.new()
-    stack.name = "GuideContent"
-    stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    stack.add_theme_constant_override("separation", 6)
-    scroll.add_child(stack)
-    mission_label = _line(stack, "MissionTitle", 18)
-    objective_label = _line(stack, "NextObjective", 16)
-    waypoint_label = _line(stack, "Waypoint", 15)
-    dialogue_label = _line(stack, "Dialogue", 14)
+    guide_scroll = ScrollContainer.new()
+    guide_scroll.name = "MissionGuideScroll"
+    guide_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    guide_scroll.follow_focus = true
+    guide_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    panel.add_child(guide_scroll)
+    guide_stack = VBoxContainer.new()
+    guide_stack.name = "GuideContent"
+    guide_stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    guide_stack.add_theme_constant_override("separation", 6)
+    guide_scroll.add_child(guide_stack)
+    mission_label = _line(guide_stack, "MissionTitle", 18)
+    objective_label = _line(guide_stack, "NextObjective", 16)
+    waypoint_label = _line(guide_stack, "Waypoint", 15)
+    dialogue_label = _line(guide_stack, "Dialogue", 14)
     # Dialogue remains in current_state/label text for mission logic and
     # accessibility, but no longer repeats radio chatter over gameplay.
     dialogue_label.visible = false
-    help_label = _line(stack, "RecoveryHint", 14)
-    objective_label.max_lines_visible = 2
-    mission_label.max_lines_visible = 1
-    waypoint_label.max_lines_visible = 1
+    help_label = _line(guide_stack, "RecoveryHint", 14)
+    # Never discard the trailing safety instruction. The small strip is
+    # bounded by a vertical scroll viewport, not by truncating the labels.
+    objective_label.max_lines_visible = -1
+    mission_label.max_lines_visible = -1
+    waypoint_label.max_lines_visible = -1
     retry_stage_button = Button.new()
     retry_stage_button.name = "RetryStage"
     retry_stage_button.text = "Retry staging"
     retry_stage_button.custom_minimum_size.y = 48.0
     retry_stage_button.pressed.connect(func() -> void: recovery_action_requested.emit("retry_stage"))
-    stack.add_child(retry_stage_button)
-    var actions := HBoxContainer.new()
-    actions.name = "RecoveryActions"
-    stack.add_child(actions)
-    reload_button = _button(actions, "Reload checkpoint", "ReloadCheckpoint")
-    restart_button = _button(actions, "Restart level", "RestartLevel")
+    guide_stack.add_child(retry_stage_button)
+    recovery_actions = BoxContainer.new()
+    recovery_actions.name = "RecoveryActions"
+    recovery_actions.add_theme_constant_override("separation", 6)
+    guide_stack.add_child(recovery_actions)
+    reload_button = _button(recovery_actions, "Reload checkpoint", "ReloadCheckpoint")
+    restart_button = _button(recovery_actions, "Restart level", "RestartLevel")
     reload_button.pressed.connect(func() -> void: recovery_action_requested.emit("reload_checkpoint"))
     restart_button.pressed.connect(_confirm_restart)
     confirmation = ConfirmationDialog.new()
@@ -96,6 +111,7 @@ func _ready() -> void:
     confirmation.confirmed.connect(func() -> void: recovery_action_requested.emit("restart_level"))
     update_guide({"title": "Market Chowk", "objective": "Find the blocked footpath.",
         "has_target": false}, Vector3.ZERO, Vector3.FORWARD)
+    _fit()
 
 func _line(parent: VBoxContainer, node_name: String, size: int) -> Label:
     var label := Label.new()
@@ -106,11 +122,12 @@ func _line(parent: VBoxContainer, node_name: String, size: int) -> Label:
     parent.add_child(label)
     return label
 
-func _button(parent: HBoxContainer, title: String, node_name: String) -> Button:
+func _button(parent: BoxContainer, title: String, node_name: String) -> Button:
     var button := Button.new()
     button.name = node_name
     button.text = title
-    button.custom_minimum_size = Vector2(140, 48)
+    button.custom_minimum_size = Vector2(0, 48)
+    button.add_theme_font_size_override("font_size", 14)
     button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     parent.add_child(button)
     return button

@@ -13,7 +13,7 @@ const SKILLS := [
     ["safety_cone", "Keep safety equipment in place", "Return a misplaced loose cone to its designated storage."],
     ["shelter_access", "Check walking access", "Check both markers and the clear route beside the old shelter."],
     ["sort_waste", "Choose the right recycling bin", "Check material and condition: use marked Cans & Bottles for clean drink containers and General Waste for the food-soiled wrapper."],
-    ["queue", "Wait your turn", "Join the queue and approach only when the current shopper finishes."],
+    ["queue", "Wait your turn", "Join the queue at the tail. If you step aside, rejoin behind the waiting shoppers and wait until they are served."],
     ["zebra_yield", "Give pedestrians space", "Stop for the pedestrian at the marked crossing."],
     ["emergency_yield", "Make room for emergency services", "Yield safely to the simulated emergency vehicle."],
     ["lane", "Respect lane direction", "Keep to the indicated side on the fictional driving route."],
@@ -35,7 +35,8 @@ const ROAM := {
 const LOCAL := {
     "riverfront_habits:recycled_can": ["riverfront_can_sorted", "sort_waste", "Riverfront can sorting"],
     "riverfront_sorting:separated_clean_bottle_food_wrapper": ["riverfront_sorting_verified_material_condition", "sort_waste", "Riverfront material and condition comparison"],
-    "riverfront_habits:waited_turn": ["station_mall_queue_respected", "queue"],
+    "riverfront_habits:waited_turn": ["station_mall_queue_respected", "queue", "Station Mall wait-your-turn practice"],
+    "station_mall_queue:rejoined_tail_after_interruption": ["station_mall_fair_queue_rejoined_visible_tail", "queue", "Station Mall tail rejoin and earlier shoppers served"],
     "riverfront_priority:waited_for_pedestrian": ["riverfront_zebra_wait", "zebra_yield"],
     "riverfront_priority:yielded_for_ambulance": ["riverfront_ambulance_yield", "emergency_yield"],
     "riverfront_driving:kept_left": ["riverfront_kept_left", "lane"],
