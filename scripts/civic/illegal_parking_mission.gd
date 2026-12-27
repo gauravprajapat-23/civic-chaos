@@ -229,7 +229,7 @@ func _pedestrian_path_clear(start: Vector3, finish: Vector3) -> bool:
         var query := PhysicsShapeQueryParameters3D.new()
         query.shape = probe
         query.transform = Transform3D(Basis.IDENTITY, candidate + Vector3(0, 0.94, 0))
-        query.collision_mask = 1 | 2 | 4
+        query.collision_mask = 1 | 2 | 4 | 32
         query.exclude = [witness.get_rid()]
         var hits: Array[Dictionary] = get_world_3d().direct_space_state.intersect_shape(query, 16)
         for hit in hits:
@@ -406,7 +406,7 @@ func _relocation_clear(from_pose: Transform3D, to_pose: Transform3D) -> bool:
         var query := PhysicsShapeQueryParameters3D.new()
         query.shape = collider.shape
         query.transform = pose * body.transform * collider.transform
-        query.collision_mask = 1 | 2 | 4 | 8
+        query.collision_mask = 1 | 2 | 4 | 8 | 32
         query.exclude = [body.get_rid()]
         var hits: Array[Dictionary] = get_world_3d().direct_space_state.intersect_shape(query, 32)
         for hit in hits:

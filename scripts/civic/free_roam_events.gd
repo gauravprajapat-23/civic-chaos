@@ -157,7 +157,7 @@ func _site_is_safe(site_id: String, ignore_player_distance: bool = false) -> boo
         var probe := PhysicsShapeQueryParameters3D.new()
         probe.shape = shape
         probe.transform = Transform3D(Basis.IDENTITY, location + Vector3(0.0, 1.05, 0.0))
-        probe.collision_mask = 1 | 4 | 8 | 16
+        probe.collision_mask = 1 | 4 | 8 | 16 | 32 # Retain USE target placement clearance plus full parked-bike solids.
         if player is CollisionObject3D:
             probe.exclude.append((player as CollisionObject3D).get_rid())
         for old_target in [primary, receiver]:

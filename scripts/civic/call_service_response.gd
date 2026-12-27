@@ -228,7 +228,11 @@ func _space_clear(at: Vector3, spawning: bool = false) -> bool:
     var query := PhysicsShapeQueryParameters3D.new()
     query.shape = _probe
     query.transform = Transform3D(Basis.IDENTITY, at + Vector3.UP * 0.76)
-    query.collision_mask = 1 | 2 | 4 | 8 | 16
+    query.collision_mask = 1 | 2 | 4 | 8 | 32
+    # Spawn placement avoids an overlapping interactive marker, but a van on
+    # the road must not mistake USE-only sensors for physical obstacles.
+    if spawning:
+        query.collision_mask |= 16
     if not spawning and is_instance_valid(_van):
         query.exclude = [_van.get_rid()]
     query.margin = 0.03

@@ -449,7 +449,7 @@ func _marshal_roadside_clear() -> bool:
     sphere.radius = SERVICE_CLEARANCE_RADIUS_M
     var query := PhysicsShapeQueryParameters3D.new()
     query.shape = sphere
-    query.collision_mask = 2 | 4 | 8
+    query.collision_mask = 2 | 4 | 8 | 32 # Includes parked motorcycle solid, not USE markers.
     query.collide_with_bodies = true
     var exclude: Array[RID] = []
     for car in [offender, tow_vehicle]:
@@ -764,7 +764,7 @@ func _tow_service_worksite_clear() -> bool:
     probe.radius = SERVICE_CLEARANCE_RADIUS_M
     var query: PhysicsShapeQueryParameters3D = PhysicsShapeQueryParameters3D.new()
     query.shape = probe
-    query.collision_mask = 2 | 4 | 8
+    query.collision_mask = 2 | 4 | 8 | 32 # Includes parked motorcycle solid, not USE markers.
     query.collide_with_bodies = true
     var excluded: Array[RID] = []
     for actor in [tow_vehicle, offender]:
