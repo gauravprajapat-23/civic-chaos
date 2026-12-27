@@ -181,9 +181,34 @@ func _render_passport(data: Variant) -> void:
             continue
         var status: String = "Practiced" if row.get("demonstrated") == true else "Try next"
         var tip: String = str(row.get("practice_tip", ""))
-        lines.append("%s • %s\n%s" % [status, str(row.get("title", "")), tip])
+        var line: String = "%s • %s\n%s" % [status, str(row.get("title", "")), tip]
+        if row.get("demonstrated") == true:
+            var contexts: Variant = row.get("contexts", [])
+            if contexts is Array and not contexts.is_empty():
+                var names: Array[String] = []
+                for context in contexts:
+                    if context is String:
+                        names.append(context)
+                if not names.is_empty():
+                    line += "\nRecorded in: " + " • ".join(names)
+            line += "\n" + _passport_effect_text(row.get("last_game_effect"))
+        lines.append(line)
     passport_details.text = "YOUR PRACTICE RECORD\n" + "\n\n".join(lines) + "\n\n" + str(data.get("note", ""))
     passport_details.show()
+
+func _passport_effect_text(raw: Variant) -> String:
+    if not raw is Dictionary or raw.size() != CivicCityMetrics.DIMENSIONS.size():
+        return "Last in-game score effect: unavailable"
+    var changes: Array[String] = []
+    for dimension in CivicCityMetrics.DIMENSIONS:
+        var amount: Variant = raw.get(dimension)
+        if not amount is int or absi(amount) > 100:
+            return "Last in-game score effect: unavailable"
+        if amount != 0:
+            changes.append("%s %s%d" % [str(dimension).capitalize(), "+" if amount > 0 else "", amount])
+    if changes.is_empty():
+        return "Last in-game score effect: no change"
+    return "Last in-game score effect: " + " • ".join(changes)
 
 func dismiss() -> void:
     if backdrop != null:

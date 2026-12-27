@@ -16,7 +16,8 @@ const SKILLS := [
     ["queue", "Wait your turn", "Join the queue and approach only when the current shopper finishes."],
     ["zebra_yield", "Give pedestrians space", "Stop for the pedestrian at the marked crossing."],
     ["emergency_yield", "Make room for emergency services", "Yield safely to the simulated emergency vehicle."],
-    ["lane", "Respect lane direction", "Keep to the indicated side on the fictional driving route."]
+    ["lane", "Respect lane direction", "Keep to the indicated side on the fictional driving route."],
+    ["pedestrian_crossing", "Cross safely on foot", "At the marked crossing, check both directions, wait for a clear route, then cross to the opposite curb."]
 ]
 # id prefix, suffix, exact kind, receipt reason, resolution cause, mission, skill
 const STORY := [
@@ -37,7 +38,9 @@ const LOCAL := {
     "riverfront_priority:waited_for_pedestrian": ["riverfront_zebra_wait", "zebra_yield"],
     "riverfront_priority:yielded_for_ambulance": ["riverfront_ambulance_yield", "emergency_yield"],
     "riverfront_driving:kept_left": ["riverfront_kept_left", "lane"],
-    "riverfront_driving:parked_clear": ["riverfront_parked_clear", "parking"]
+    "riverfront_driving:parked_clear": ["riverfront_parked_clear", "parking"],
+    "riverfront_pedestrian:crossed_northbound": ["riverfront_pedestrian_safe_crossing_northbound", "pedestrian_crossing", "Riverfront northbound crossing"],
+    "riverfront_pedestrian:crossed_southbound": ["riverfront_pedestrian_safe_crossing_southbound", "pedestrian_crossing", "Riverfront southbound crossing"]
 }
 
 static func _whole(value: Variant) -> bool:
@@ -74,11 +77,30 @@ static func _incident_id(parts: PackedStringArray) -> int:
 static func _resolved(incident: Dictionary, resolution: Dictionary, tick: int, cause: String) -> bool:
     return incident.get("state") == CivicIncidentManager.RESOLVED and _whole(incident.get("updated_tick")) and int(incident["updated_tick"]) == tick and resolution.get("cause") == cause and _whole(resolution.get("tick")) and int(resolution["tick"]) == tick
 
+# Last actual applied delta, rather than a theoretical award or a total
+# farmable by repeating one task. An empty result means missing/unusable
+# feedback; an all-zero result means the verified action changed no score.
+static func _effect(raw: Variant) -> Dictionary:
+    if not raw is Dictionary or raw.size() != CivicCityMetrics.DIMENSIONS.size():
+        return {}
+    var effect: Dictionary = {}
+    for dimension in CivicCityMetrics.DIMENSIONS:
+        var value: Variant = raw.get(dimension)
+        if not (value is int or value is float):
+            return {}
+        var amount: float = float(value)
+        if not is_finite(amount) or amount < -100.0 or amount > 100.0 or amount != floorf(amount):
+            return {}
+        effect[dimension] = int(amount)
+    return effect
+
 static func overview(metrics: CivicCityMetrics, incidents: CivicIncidentManager, missions: CivicMissionManager = null) -> Dictionary:
     if metrics == null or incidents == null:
         return {}
     var counts: Dictionary = {}
     var evidence: Dictionary = {}
+    var latest_effects: Dictionary = {}
+    var latest_ticks: Dictionary = {}
     var duplicates: Dictionary = {}
     var resolved_log: Dictionary = {}
     # Build bounded indexes in one pass, not an O(history * incidents) scan.
@@ -113,7 +135,7 @@ static func overview(metrics: CivicCityMetrics, incidents: CivicIncidentManager,
             var local: Array = LOCAL[event_id]
             if reason == local[0]:
                 skill = local[1]
-                context = "Riverfront practice"
+                context = str(local[2]) if local.size() > 2 else "Riverfront practice"
         else:
             var parts: PackedStringArray = event_id.split(":")
             var incident_id: int = _incident_id(parts)
@@ -140,6 +162,9 @@ static func overview(metrics: CivicCityMetrics, incidents: CivicIncidentManager,
         if not contexts.has(context):
             contexts.append(context)
         evidence[skill] = contexts
+        if tick >= int(latest_ticks.get(skill, -1)):
+            latest_ticks[skill] = tick
+            latest_effects[skill] = _effect(record.get("applied"))
     var rows: Array[Dictionary] = []
     var practiced: int = 0
     var next: String = ""
@@ -150,5 +175,5 @@ static func overview(metrics: CivicCityMetrics, incidents: CivicIncidentManager,
             practiced += 1
         elif next.is_empty():
             next = definition[2]
-        rows.append({"id": id, "title": definition[1], "practice_tip": definition[2], "demonstrated": count > 0, "verified_actions": count, "contexts": evidence.get(id, []).duplicate()})
+        rows.append({"id": id, "title": definition[1], "practice_tip": definition[2], "demonstrated": count > 0, "verified_actions": count, "contexts": evidence.get(id, []).duplicate(), "last_game_effect": latest_effects.get(id, {}).duplicate()})
     return {"title": "Civic Skill Passport", "practiced": practiced, "total": rows.size(), "skills": rows, "next_tip": next, "note": "In-game practice only. No bonus points. Exact historic route variants are not recorded."}
