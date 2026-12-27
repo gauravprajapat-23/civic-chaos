@@ -278,26 +278,42 @@ func _can_interact(actor: Node) -> bool:
     var distance_m: float = player.global_position.distance_to(parking_owner.global_position)
     return bool(session.interactions.inspect(incident_id, distance_m).get("ok", false))
 
+## Learning copy follows the real observed witness and authorized owner
+## state. Neither existing choice implies an unavailable owner or an
+## unverified service outcome.
+func _choice_learning_hint() -> String:
+    return "The owner is present. Ask politely or request official coordination. Both are valid here. Do not move the car yourself; wait safely until the actual pedestrian passes."
+
 func incident_card_state() -> Dictionary:
     var phase: String = "Pedestrian obstruction not yet witnessed"
-    if finished:
+    var evidence: String = "Watch the actual pedestrian encounter the parked car. A parked car alone is not verified evidence of this obstruction."
+    var guidance: String = feedback
+    if finished and pedestrian_recovered:
         phase = "Footpath reopened"
+        evidence = "The authorized owner moved the vehicle to the marked bay and the actual pedestrian passed the former obstruction."
     elif relocation_complete:
         phase = "Owner parked safely; waiting for pedestrian to pass"
+        evidence = "Vehicle is now in the marked bay. The actual pedestrian still must pass before the route is confirmed."
     elif relocation_started:
         phase = "Owner relocating the car safely"
+        evidence = "Pedestrian obstruction documented. The authorized owner is moving the car; leave the walking and vehicle routes clear."
     elif requested_tick >= 0:
-        phase = "Owner agreed to relocate"
+        phase = "Official coordination with owner" if response_kind == "request_service" else "Owner agreed to relocate"
+        evidence = "Actual pedestrian blockage was recorded for %d physics frames. Wait for the authorized relocation, not just an agreement." % blocking_frames
     elif inspected:
         phase = "Observed blockage documented"
+        evidence = "Actual witness was blocked by the parked car for %d physics frames. Choose a responsible response." % blocking_frames
+        guidance = _choice_learning_hint()
+    elif observed_blockage:
+        evidence = "Actual pedestrian encountered the parked car and was blocked for %d physics frames. Inspect that evidence." % blocking_frames
     return {
         "title": "Illegal Parking | Footpath First",
         "location": "Market Chowk east north footpath",
-        "evidence": "An orange car occupies the walking path. Witness blocked for %d physics frames." % blocking_frames,
-        "phase": phase, "hint": feedback,
-        "report_label": "Ask owner politely (faster)",
+        "evidence": evidence,
+        "phase": phase, "hint": guidance,
+        "report_label": "Ask present owner politely",
         "report_action": "request_owner",
-        "alternative_label": "Request municipal assistance (slower)",
+        "alternative_label": "Request official coordination",
         "alternative_action": "request_service",
         "can_alternative": inspected and requested_tick < 0 and not finished,
         "can_inspect": observed_blockage and not inspected and not finished,
@@ -317,7 +333,7 @@ func perform_incident_action(actor: Node, action: String) -> bool:
         if not session.missions.record_event(MISSION_ID, "pedestrian_block_observed"):
             return false
         inspected = true
-        _say("Evidence recorded: the footpath is obstructed. Ask the owner to relocate.")
+        _say("Evidence recorded: actual pedestrian obstruction. "+_choice_learning_hint())
         return true
     if not ["request_owner", "request_service"].has(action) or not inspected or requested_tick >= 0:
         return false
@@ -715,7 +731,7 @@ func guidance_state() -> Dictionary:
         objective = "Municipal team contacting owner; wait safely." if response_kind == "request_service" else "Owner agreed; wait safely for the relocation."
         show = false
     elif inspected:
-        objective = "Return to the owner and ask for relocation."
+        objective = "At the present owner, choose polite request or official coordination."
         target = parking_owner.global_position
     elif observed_blockage:
         objective = "Talk to the owner and choose Inspect Evidence."
@@ -726,7 +742,7 @@ func guidance_state() -> Dictionary:
         "has_target": show,
         "target": target,
         "speaker": "Neighborhood Radio" if requested_tick < 0 else "Vehicle Owner",
-        "dialogue": feedback,
+        "dialogue": _choice_learning_hint() if inspected and requested_tick < 0 and not finished else feedback,
         "recovery_available": false
     }
 

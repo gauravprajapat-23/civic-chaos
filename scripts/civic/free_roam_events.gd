@@ -427,7 +427,7 @@ func perform_incident_action(actor: Node, action: String) -> bool:
     var stage: int = int(active_event["stage"])
     if action == "inspect" and _current_target == "primary" and stage == 0:
         active_event["stage"] = 1
-        _say("Approach inspected. Record this point, then walk to the separate end marker." if kind == SHELTER_ACCESS else "Evidence inspected. Move it safely to the marked destination.")
+        _say("Approach inspected. Record this point, then walk to the separate end marker; appearance alone is not clearance." if kind == SHELTER_ACCESS else "Evidence inspected. Move it safely to the marked destination.")
         _notify_witness("inspected")
         return true
     var info: Dictionary = Challenges.details(kind)
@@ -438,14 +438,14 @@ func perform_incident_action(actor: Node, action: String) -> bool:
         _set_carried(true)
         _sync_support_beacon()
         if kind == SHELTER_ACCESS:
-            _say("Inspection point recorded. Walk to the end marker to verify the route is clear.")
+            _say("Inspection point recorded. Walk to the end marker; verify only actual supported, unobstructed clearance.")
         else:
             _say("Collected. Carry it to the %s." % str(info["carry_target"]))
         _notify_witness("carried")
         return true
     if action == drop_action and _current_target == "receiver" and stage == 2:
         if kind == SHELTER_ACCESS and not _access_route_clear(Challenges.site(str(active_event["site_id"]), kind)):
-            _say("The marked route is obstructed or unsupported. No credit yet; wait for a clear walking route and retry.")
+            _say("The marked route is obstructed or unsupported. Do not claim usable access from appearances. No credit yet; wait for a clear walking route and retry.")
             return false
         return _resolve_event()
     return false

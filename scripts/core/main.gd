@@ -1463,8 +1463,16 @@ func _connect_parking_signals(live: CivicIllegalParkingMission) -> void:
         live.mission_completed.connect(_on_parking_mission_completed)
     if not live.incident_card_requested.is_connected(_on_parking_card_requested):
         live.incident_card_requested.connect(_on_parking_card_requested)
-    if not live.feedback_changed.is_connected(_on_interaction_message):
-        live.feedback_changed.connect(_on_interaction_message)
+    var feedback_handler: Callable = _on_parking_feedback.bind(live)
+    if not live.feedback_changed.is_connected(feedback_handler):
+        live.feedback_changed.connect(feedback_handler)
+
+func _on_parking_feedback(message: String, live: CivicIllegalParkingMission) -> void:
+    _on_interaction_message(message)
+    # Refresh only this exact open card as the real owner/vehicle/witness
+    # changes stage. Never retain a stale obstruction claim or choice.
+    if _card_source==live and incident_card!=null and incident_card.is_open():
+        incident_card.render_card(live.incident_card_state())
 
 ## GAME-021 begins only after the real pedestrian has crossed the
 ## previously occupied footpath, not merely when the owner says yes.

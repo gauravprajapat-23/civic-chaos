@@ -69,13 +69,13 @@ static func details(kind: String) -> Dictionary:
                 "carry_target": "safety storage rack",
                 "scores": {"safety": 2, "cooperation": 1}}
         SHELTER_ACCESS:
-            return {"title": "Shelter access inspection", "evidence": "Check the marked exterior walking route beside the old shelter. No bus or boarding service is simulated.",
+            return {"title": "Shelter access inspection", "evidence": "Check actual physical clearance of the marked exterior walking route, not assumptions about people or appearance. No bus or boarding service is simulated.",
                 "primary_kind": "access_start", "receiver_kind": "access_end",
                 "primary_label": "ACCESS CHECK START  |  E / USE", "receiver_label": "ACCESS CHECK END  |  E / USE",
                 "collect": "record_access_check", "deposit": "verify_access_route",
                 "collect_label": "Record inspection point", "deposit_label": "Verify clear walking route",
                 "inspect_goal": "Stand at and inspect the shelter approach marker", "collect_goal": "Record the inspected starting point",
-                "deposit_goal": "Walk to the end marker and verify the clear route",
+                "deposit_goal": "Reach the separate end marker; verify only a supported, unobstructed route",
                 "scores": {"cooperation": 2, "trust": 1}}
     return {}
 

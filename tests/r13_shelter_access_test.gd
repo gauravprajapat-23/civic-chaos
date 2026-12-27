@@ -383,10 +383,13 @@ func _run() -> void:
     if not main.incident_card.is_open():
         _fail("actual shelter source card not opened")
         return
+    _check(main.incident_card.evidence_label.text.contains("actual physical clearance") and main.incident_card.evidence_label.text.contains("No bus or boarding"),"actual shelter card teaches measured route and no fictional boarding")
     main.incident_card.inspect_button.pressed.emit()
+    _check(main.incident_card.hint_label.text.contains("appearance alone is not clearance"),"actual inspection feedback rejects appearance-only assumption")
     _check(int(roam.active_event["stage"])==1 and main.incident_card.report_button.get_meta("report_action")=="record_access_check","real typed inspect action enables record step")
     main.incident_card.report_button.pressed.emit()
     _check(int(roam.active_event["stage"])==2 and roam.primary.visible and roam.primary.collision_layer==0 and roam.primary.description=="INSPECTION RECORDED","recorded marker stays physically visible; no carried item")
+    _check(main.incident_card.hint_label.text.contains("supported, unobstructed clearance"),"actual recorded point teaches supported, unobstructed route before verifying")
     main.incident_card.dismiss()
     await _frames(4)
     _check(roam.guidance_state()["target"]==roam.receiver.position and roam.resolved_total==resolved_before and main.gameplay_session.metrics.scores==score_before,"guide switches to distinct destination; no premature receipt")
@@ -440,6 +443,7 @@ func _run() -> void:
     _check(await _use(main,roam.receiver) and main.incident_card.report_button.get_meta("report_action")=="verify_access_route","real destination USE opens typed verification action")
     main.incident_card.report_button.pressed.emit()
     _check(not roam.active_event.is_empty() and roam.resolved_total==resolved_before and not main.gameplay_session.metrics.processed_events.has(receipt) and roam.feedback.contains("obstructed"),"low physical obstruction on path refuses receipt and leaves retry available")
+    _check(main.incident_card.hint_label.text.contains("Do not claim usable access from appearances") and main.incident_card.hint_label.text.contains("No credit yet"),"actual blocked destination shows precise no-false-clearance retry explanation")
     blocker.free()
     await _frames(4)
     main.incident_card.report_button.pressed.emit()
