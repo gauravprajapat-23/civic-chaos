@@ -11,6 +11,7 @@ const STAIR_NORTH := -1.80
 const STAIR_SOUTH := 3.80
 const WALL := 0.20
 const PilotGate = preload("res://scripts/world/pilot_house_gate.gd")
+const InteriorZone = preload("res://scripts/world/enterable_interior_zone.gd")
 
 static func _paint(hex: String) -> StandardMaterial3D:
     var surface := StandardMaterial3D.new()
@@ -61,33 +62,12 @@ static func _lamp(parent: Node3D, label: String, at: Vector3) -> void:
     light.shadow_enabled = false
     parent.add_child(light)
 
-static func _add_indoor_camera_zone(home: Node3D) -> void:
-    var area := Area3D.new()
-    area.name = "IndoorCameraZone"
-    area.collision_layer = 0
-    area.collision_mask = 2
-    area.monitorable = false
-    area.position = Vector3(0, 2.85, 0.18)
-    var collider := CollisionShape3D.new()
-    var bounds := BoxShape3D.new()
-    bounds.size = Vector3(10.45, 5.70, 10.02)
-    collider.shape = bounds
-    area.add_child(collider)
-    area.body_entered.connect(func(body: Node3D) -> void:
-        if body is CivicPlayerController:
-            body.set_interior_camera_zone(area, true))
-    area.body_exited.connect(func(body: Node3D) -> void:
-        if body is CivicPlayerController:
-            body.set_interior_camera_zone(area, false))
-    home.add_child(area)
-
 static func build(parent: Node3D, label: String, origin: Vector3) -> Node3D:
     var home := Node3D.new()
     home.name = label
     home.position = origin
     parent.add_child(home)
-    if not Engine.is_editor_hint():
-        _add_indoor_camera_zone(home)
+    InteriorZone.add(home, Vector3(0, 2.85, 0.18), Vector3(10.45, 5.70, 10.02))
     var plaster := _paint("#dbc9ad")
     var trim := _paint("#4d5b52")
     var concrete := _paint("#82786b")
@@ -128,12 +108,14 @@ static func build(parent: Node3D, label: String, origin: Vector3) -> Node3D:
             Vector3(0.05,1.90,0.055), trim, false)
     var caption := Label3D.new()
     caption.name = "GateHelp"
-    caption.text = "HOME  •  E / USE at gate"
+    caption.text = gate.prompt_text("HOME")
     caption.font_size = 27
     caption.pixel_size = 0.006
     caption.position = Vector3(0,2.19,-5.56)
     caption.rotation.y = PI
     home.add_child(caption)
+    gate.state_changed.connect(func(_is_open: bool) -> void:
+        caption.text = gate.prompt_text("HOME"))
 
     _piece(home, "KitchenWallFront", Vector3(-1.62,1.38,-3.43),Vector3(0.14,2.69,3.76),indoor)
     _piece(home, "KitchenWallRear", Vector3(-1.62,1.38,2.48),Vector3(0.14,2.69,5.60),indoor)
