@@ -12,7 +12,7 @@ const SKILLS := [
     ["public_sign", "Respect public signs", "Return a loose sign to its designated stand when safe."],
     ["safety_cone", "Keep safety equipment in place", "Return a misplaced loose cone to its designated storage."],
     ["shelter_access", "Check walking access", "Check both markers and the clear route beside the old shelter."],
-    ["sort_waste", "Choose the right recycling bin", "Sort an empty drink can using the marked cans and bottles bin."],
+    ["sort_waste", "Choose the right recycling bin", "Check material and condition: use marked Cans & Bottles for clean drink containers and General Waste for the food-soiled wrapper."],
     ["queue", "Wait your turn", "Join the queue and approach only when the current shopper finishes."],
     ["zebra_yield", "Give pedestrians space", "Stop for the pedestrian at the marked crossing."],
     ["emergency_yield", "Make room for emergency services", "Yield safely to the simulated emergency vehicle."],
@@ -33,7 +33,8 @@ const ROAM := {
     "free_roam_shelter_access_inspection": ["verified_shelter_access", "two_inspection_points_route_clear", "shelter_access"]
 }
 const LOCAL := {
-    "riverfront_habits:recycled_can": ["riverfront_can_sorted", "sort_waste"],
+    "riverfront_habits:recycled_can": ["riverfront_can_sorted", "sort_waste", "Riverfront can sorting"],
+    "riverfront_sorting:separated_clean_bottle_food_wrapper": ["riverfront_sorting_verified_material_condition", "sort_waste", "Riverfront material and condition comparison"],
     "riverfront_habits:waited_turn": ["station_mall_queue_respected", "queue"],
     "riverfront_priority:waited_for_pedestrian": ["riverfront_zebra_wait", "zebra_yield"],
     "riverfront_priority:yielded_for_ambulance": ["riverfront_ambulance_yield", "emergency_yield"],
