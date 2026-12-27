@@ -27,6 +27,7 @@ var _mall: Node3D
 var _targets: Dictionary = {}
 var _carrying_can: bool = false
 var sorting_practice: CivicRiverfrontSortingPractice
+var queue_practice: CivicStationMallQueuePractice
 var _queue: Queue = Queue.NOT_JOINED
 var _wait_time: float = 0.0
 var _shopper: Node3D
@@ -131,6 +132,7 @@ func _refresh_props() -> void:
             "WAIT HERE" if _queue == Queue.WAITING else
             ("YOUR TURN" if _queue == Queue.CALLED else "JOIN QUEUE"))
         _targets["desk"].label.text = "YOUR TURN: USE" if _queue == Queue.CALLED and not _mall_done() else "SERVICE COUNTER"
+        if is_instance_valid(queue_practice):queue_practice.refresh_original_labels()
     if is_instance_valid(_shopper):
         _shopper.visible = _queue != Queue.CALLED and not _mall_done()
 
@@ -145,6 +147,7 @@ func _activate(actor: Node, action: String) -> void:
         if action!="can" and is_instance_valid(sorting_practice) and sorting_practice.use_bin(actor,action): return
         _park_action(action)
     elif action in ["join", "desk"]:
+        if is_instance_valid(queue_practice) and queue_practice.use_original_target(actor,action):return
         _mall_action(action)
 
 func _park_action(action: String) -> void:
