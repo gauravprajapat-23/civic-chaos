@@ -2,6 +2,7 @@ class_name CivicSouthRiverfront
 extends RefCounted
 ## Three real roads extend the existing city into a walkable park + mall.
 ## Canonical centerlines serve physical surfaces, routing, NPCs and maps.
+const CharacterArt = preload("res://scripts/rendering/low_poly_character.gd")
 const WEST_CITY := Vector3(-46.0, 0.0, 120.0)
 const EAST_CITY := Vector3(46.0, 0.0, 120.0)
 const WEST_ARRIVAL := Vector3(-46.0, 0.0, 205.0)
@@ -387,3 +388,11 @@ static func _build_mall(parent: Node3D, concrete: StandardMaterial3D,
             Vector3(1.85,0.34,0.73),oak,true)
     _box(mall,"VisitorInfoCounter",Vector3(28.4,0.51,166.0),Vector3(4.7,1.05,1.2),blue,true)
     _label(mall,"LobbyDirection","INFORMATION  •  SHOPS",Vector3(28.4,2.44,166.72),0.0057)
+    # Authored standing positions behind the three physical counters,
+    # outside the central atrium/queue and ambient pedestrian route.
+    CharacterArt.add_attendant(mall,"BooksAttendant",Vector3(12,.045,172.45),PI,
+        Color("#784d70"),Color("#bf8b6b"),Color("#e4dac2"))
+    CharacterArt.add_attendant(mall,"FoodAttendant",Vector3(32,.045,172.45),PI,
+        Color("#735c97"),Color("#8d593f"),Color("#eadcca"))
+    CharacterArt.add_attendant(mall,"InformationAttendant",Vector3(28.4,.045,164.9),PI,
+        Color("#536a98"),Color("#dbaf8b"),Color("#ebdfc6"))

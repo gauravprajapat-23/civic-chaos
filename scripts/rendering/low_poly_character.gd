@@ -112,3 +112,22 @@ static func build(parent: Node3D, clothing: Color, skin: Color, pants: Color,
         part.position = ground + (part.position - ground - Vector3.UP * SHOE_SOLE_Y) * RESIDENT_SCALE
         part.scale *= RESIDENT_SCALE
     return limbs
+
+## Bounded, authored venue staff: scene dressing, not a mission target or a
+## collision actor. Keep an existing service counter occupied after its
+## temporary training shoppers have legitimately departed.
+static func add_attendant(parent: Node3D, label: String, at: Vector3,
+        heading: float, clothing: Color, skin: Color, accent: Color) -> Node3D:
+    if Engine.is_editor_hint() or not is_instance_valid(parent) or parent.has_node(NodePath(label)):
+        return null
+    var resident := Node3D.new()
+    resident.name = label
+    resident.position = at
+    resident.rotation.y = heading
+    resident.set_meta("civic_venue_attendant", true)
+    parent.add_child(resident)
+    var limbs := build(resident, clothing, skin, Color("#343d48"), accent)
+    # A relaxed standing pose, without new collision, interaction or AI.
+    (limbs["LeftArm"] as Node3D).rotation.x = -.09
+    (limbs["RightArm"] as Node3D).rotation.x = -.09
+    return resident

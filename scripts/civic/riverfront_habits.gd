@@ -246,6 +246,11 @@ func _build_mall() -> void:
     _box(desk, Vector3(0, 0.49, 0), Vector3(1.68, 0.98, 0.76), Color("#475b72"))
     _box(desk, Vector3(0, 1.03, 0), Vector3(1.82, 0.12, 0.90), Color("#dccfc0"))
     _box(desk, Vector3(-0.4, 1.21, -0.16), Vector3(0.32, 0.25, 0.12), Color("#252e36"))
+    # The service desk remains visibly staffed independently of the lesson
+    # lifecycle. It is not another queued body or interaction/reward target.
+    CharacterArt.add_attendant(_mall, "QueueServiceAttendant",
+        MALL_QUEUE_SHIFT + Vector3(.60,-.075,-3.95), PI,
+        Color("#397b79"), Color("#ad7251"), Color("#f1e4bb"))
     _shopper = Node3D.new()
     _shopper.name = "QueuedShopper"
     _mall.add_child(_shopper)

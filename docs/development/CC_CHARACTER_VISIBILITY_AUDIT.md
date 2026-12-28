@@ -1,0 +1,31 @@
+# CC-VIS — actual citizen / venue visibility audit
+**Baseline:** review/enterable-city `ed5e381f506601b54f7e6be465a86f7891764b91` (runtime a6a9c3e). **Scope:** existing city and active civic lessons, no new areas, transactions, reward paths or world collision.
+
+The reported "missing characters" at Station Mall have a reproducible authoring/lifecycle cause, not a missing imported character asset: the original `QueuedShopper` is a complete low-poly resident before service, then intentionally hidden when the one-time queue lesson calls the player or is already completed. The fair-queue extension creates two actual shoppers, then a later arrival, only during that optional practice. Before this change no attendant was authored at the actual service desk, bookshop, food counter, information desk or corner grocer. An empty queue after service is correct; an abandoned service area is not the intended presentation. Do not keep departed shoppers visible or add fake participants to satisfy counts.
+
+## Prioritized tasks
+| ID | Location / source evidence | Acceptance / status |
+|---|---|---|
+| CC-VIS-01 (P0) | Main `RiverfrontHabits` / `StationMallQueuePractice`. Shopper hidden only at legitimate call/completion; real practice actors a/b/c are born and retired with the evidence/order lifecycle. | Existing original shopper visible and meshed; actual camera sees it, practice a/b/c visible with existing actual layer-8 bodies, no fake queue member or receipt. Host PASS. Preserve actual order/leave/rejoin/expiry and Continue in M4. |
+| CC-VIS-02 (P0) | Actual mall service counter had no persistent resident. | One noninteractive, noncolliding attendant behind existing counter; supported feet, geometry clearance, actual head sightline and camera frustum; persists after original earned credit and practice retirement. Host PASS. |
+| CC-VIS-03 (P1) | Actual mall Books & Press, Food Court and Information counters and live southeast corner grocer had no attendant. | One stationary resident each, using existing opaque original resident mesh kit, correct local/world heading and safe authored floor/footprint; no newly advertised commerce, no hit target/physical obstacles. All four host PASS. |
+| CC-VIS-04 (P1) | `CityAmbientCrowd` has MallAtrium route with bounded mobile/desktop group budgets, player clearance and distance pruning; actual DistrictPedestrians are separate. | Both mobile/desktop mall multimesh group and all six component counts visible near player, eight physical district residents have full visible rigs, existing route/clearance and budget test. Host PASS. Do not disable far culling or increase populations globally. |
+| CC-VIS-05 (P1) | Right-of-way pedestrian, parking owner and wrong-way marshal are conditional actual actors; witness reactions attach to nearby existing NPC. Old shelter is unstaffed inspection and minor cleanup uses objects, not invisible service workers. | Right-of-way actual resident rig visible; prior active mission and witness/route regressions; no fabricated owner/marshal/shelter resident or dormant incident. Keep conditional lifecycle. |
+| CC-VIS-06 (P0 release) | Actual pixels, depth, mobile GL, visual/readability at full gameplay travel path. | OPEN. Run pinned Godot 4.7.2 actual GL Windows and Android (portrait/landscape if supported), inspect normal eye-level view at all five counters, active shoppers and ordinary witnesses from multiple angles and graphics settings. No screenshots claimed by headless test. |
+
+## Changes and host proof
+- `scripts/rendering/low_poly_character.gd`: new bounded `add_attendant` uses existing direct resident model only at a named authored place. Visual-only metadata, relaxed standing pose, no collider, interaction, AI, new score or save record. Five additions total. Existing resident creation/geometry/pivots unaffected.
+- `scripts/civic/riverfront_habits.gd`: the actual training service counter remains staffed independently of the shopper/credit lifecycle. No original queue rules, target, timers or ledger handling changed.
+- `scripts/world/world_005_south_riverfront.gd`: three existing physical mall counters receive exactly one attendant each, clear of central walkways and ambient route.
+- `scripts/world/world_008_corner_grocer.gd`: existing checkout receives one attendant in venue-local coordinates. No geometry or door/save change.
+- `tests/civic_character_visibility_test.gd`: first actual baseline failed seven authoring/occupancy assertions, 24/31; fixed initial fixture 61/61; extended final actual Main fixture **89/89** (Godot 4.8 headless fixed-fps60). Includes opaque mesh/layer/geometry, actual feet/floor/footprint, customer-side physics rays, actual third-person camera frustum and clear solid sightline at original shopper, queue attendant, grocer attendant and both early practice shoppers, actual later arrival, all eight district walkers, right-of-way resident, original receipt, staff retained after retirement and mobile+desktop ambient batches. No GPU/pixel assertion: headless uses a dummy renderer.
+- Clean import and no script/engine diagnostics from final fixture. Existing original queue, world/venue/route and prior lesson checks remain separate, unchanged. Baseline and candidate ran in disposable synthetic profiles, no user saves used.
+
+## Pinned rendered acceptance (separate from host checks)
+On an isolated exact review checkout, run normal project import, then:
+```powershell
+& $Godot --path . --script res://tests/civic_character_visibility_test.gd -- --capture-visibility
+```
+Use a real renderer (not `--headless`); the opt-in capture mode fails explicitly if headless and creates four actual viewport PNG files under the disposable `user://` profile. The console logs each exact path. Inspect the four captures and play the actual normal approach to each venue, observe all present shoppers through original and advanced queue lifecycle, check store and mission locations. Verify physical inputs, mobile readability and performance separately. Cloud Xorg dummy could not establish a local listening socket, so no actual cloud-rendered screenshot was obtained. No system permission/transport changes made.
+
+**Not a release approval:** no APK, physical device, performance certification, main merge, CI or publication. No new service simulation or duplicate civic credit.

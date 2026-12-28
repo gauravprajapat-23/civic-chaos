@@ -2,6 +2,7 @@
 extends RefCounted
 ## EC-03 single reviewed vacant lot, appended to the canonical city only.
 ## No preserved world geometry, traffic path or public-space land is replaced.
+const CharacterArt = preload("res://scripts/rendering/low_poly_character.gd")
 const Kit = preload("res://scripts/world/enterable_venue_kit.gd")
 const RoadLayout = preload("res://scripts/world/city_road_layout.gd")
 const Infill = preload("res://scripts/world/city_block_infill.gd")
@@ -80,4 +81,8 @@ static func build(district: Node3D, extent: float, road_width: float,
         return null
     door.set_meta("venue_id", VENUE_ID)
     door.set_meta("door_id", DOOR_ID)
+    # Existing checkout, no new transaction or obstruction. Local coordinates
+    # follow the actual venue heading, rather than a world-space guess.
+    CharacterArt.add_attendant(venue,"GrocerAttendant",Vector3(2.75,Kit.FLOOR,4.15),0.0,
+        Color("#527c5d"),Color("#9e6548"),Color("#f0d8ad"))
     return venue
