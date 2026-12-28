@@ -8,7 +8,7 @@
 |---|---|---|
 | CC-OPT-01 (P1) | `scripts/rendering/low_poly_character.gd`: every rig created a separate BoxMesh per visual part; actual default Main **16 rigs, 384 parts, 384 mesh resource IDs, just 17 distinct authored box geometries**. | VERIFIED: weak, bounded (32 keys) exact-size geometry reuse. Preserve unique actor nodes, own palette/material and animation pivots, exact meshes/AABBs/paint and collision. |
 | CC-OPT-02 (P2) | `scripts/rendering/graphics_lod.gd` updated every quarter-second: all 18 actual registered city shells have no proxy; each did an unused distance/quality computation, redundant visible writes and a new retained-array copy. | VERIFIED: essential shell unconditional visibility, sample camera/quality only for actual high/low pairs, rebuild array only on actual invalid high entries, restore externally hidden shell; preserve exact threshold and far proxy behavior. |
-| CC-OPT-03 (P1 follow-up candidate) | `traffic_spawner.gd:advance_fixed` freezes real observations for each live car, nearest lead scans entire road-user set; `vehicle_agent.gd:_sample_route_pose/_sample_route_offset` repeatedly computes lengths and centerline samples; `lane_data.gd:length_m` iterates mutable centerline. | OPEN for a **measured** traffic/route-specific pass. No stale observation, skip collision/sensor, or change merge order/ID ties/signal contract. Any length cache must handle assignment, alias mutation, geometry revision, old save chainage and route changes. Test exact seeded routes, lane geometry mutations, physical obstacles, transactions and restored fleet; compare actual calls/cost before adopting. |
+| CC-OPT-03 (P1 traffic) | `traffic_spawner.gd:advance_fixed` repeats same synchronous post-movement queue scans; nearest lead and route centerline also deserve a measured audit. | VERIFIED host for redundant queue sampling only: same live fleet pressure shared within single decision, public methods fresh; exact 840-tick city/legacy traces and actual restore parity. No speculative persistent route cache or sensor index. Separate route-length/lookup tuning remains measurement-gated. |
 | CC-OPT-04 (P1 safety-critical follow-up) | `district_pedestrians.gd:_swept_path_blocked` allocates live shape queries and samples physical city/car/parked bike layers each step; 8 authoritative walkers own reservations and collision. | VERIFIED host: one manager-owned query, exact per-call shape/RID/mask/margin and all original samples/hits, 1063/1063 direct parity, original physical and checkpoint tests; pinned/device performance remains OPEN. See follow-up below. |
 | CC-OPT-05 (P2 renderer) | `city_ambient_crowd.gd` already uses six MultiMesh batches per selected zone and existing quality budgets; all eight physical walkers, five new venue residents and active fair queue actors separate. Existing graphics light budget; static procedural-world builders create many mesh/material resources. | OPEN pending actual GL/device profiling of generated geometry, draws, shadows and loading. No fewer real or ambient residents, no disappearance of service staff or reduction of authored detail. Audit immutable asset/material reuse only with exact bounds/appearance/collider parity and rendered proof. |
 | CC-OPT-06 (P2 real experience) | `main.gd:_process` already throttles guide/HUD/dispatch refresh 0.5s; `street_furniture.gd:_process` only changes lamps after signal aspect transition. Prior fixed-host profile had noisy frame timings. | OPEN profile first. Only optimize proven redundant update/geometry loading, not polling frequency/state freshness by assumption. Real quiet/crowded 30-minute CPU/GPU, memory and frame pacing, actual input, visual/learner acceptance on target devices. |
@@ -132,3 +132,69 @@ Reproduce in exact isolated profile: original `--observe-baseline --benchmark-sw
 godot --headless --path "$isolatedProject" --fixed-fps 60 --script res://tests/pedestrian_sweep_query_reuse_test.gd
 godot --headless --path "$isolatedProject" --fixed-fps 60 --script res://tests/pedestrian_sweep_query_reuse_test.gd -- --benchmark-sweep
 ```
+
+
+## CC-OPT-03 actual traffic admission snapshot — third cloud batch
+
+**Exact base:** `7b4340b2278a36a11863c8be1d2f6565047798c4`, tree `cc425f7e4abe4f7fbba7d158c9387e10d3b93621`; 616/616 relevant verified source, test and asset files before separate clean imports. Manifest SHA256 `7db028a1ba591e34c4191b3050c8a38524202c957102c2c75a86770c36062fc8`. Only existing product path modified is `scripts/traffic/traffic_spawner.gd`; candidate blob `b33741b2a0cbd88e676ad615b34892db96a59e79`. New test + UID and audit/tracker; nine regenerated 4.8 import descriptors not committed. Cloud-only actual Godot4.8 stable official6b1d9928d.
+
+### Redundancy and narrow optimization
+
+Existing fixed traffic tick runs every real following/stop-line observation, car movement, collision/footprint check and inactive cleanup first. After that, `_update_city_drain`, `queue_pressure`, `city_admission_blocked` could scan the same unchanged live fleet separately up to three times; public `try_spawn` made another pressure scan and another admission scan. The only change between the post-movement scans is the drain deadline, not vehicle membership/speed/route. The dictionary measures raw active-count, active stopped speed threshold and existing congestion formula. Reuse a local fresh post-movement observation for private synchronous pressure-dependent decisions. Independent public admission/try_spawn and private legacy-call drain wrapper still compute current pressure (and no scan when their existing short-circuit holds); nothing persists across ticks or transactions. Actual spawn-pacing, metering, service/recovery admission holds, congestion thresholds/deadline, RNG/rejection counters, sensor evaluations, actor routes, collisions and saves are unchanged. Internal spawning still rechecks its public fresh admission; don't bypass guard for the remaining four duplicate scan ticks.
+
+**Rejected speculative path:** persistent lane length, centerline, route or traffic observation caches are not introduced. Lane resources expose mutable packed centerlines and graph revisions/closures; exact mutation and old-save chainage semantics must be proven before caching. Nearest-lead indexing would also have to preserve original candidate order, approximate gap/instance-ID tie, external service users and snapshot ordering. Actual city sample ended with four active vehicles; no large indexing win demonstrated. Don't tune these merely for theoretical complexity; profile real dense device workload first. No trims, quality cuts, NPC reduction or changing signal/physical authority.
+
+### Actual deterministic baseline/candidate comparison
+
+New `tests/traffic_pressure_snapshot_test.gd` instruments only actual `queue_pressure()` call count through a fixture subclass, then executes unchanged real spawner physics/route/observation methods with authored city and original legacy graphs, actual physical VehicleScene instances, identical seed433 and 420 ticks each. At every tick records complete saved state (route, chainage, speed, profile, RNG and counters) plus actual pressure, admission and drain deadline; exact SHA across all 420 trace rows per mode. Exercises real service/admitted follower holds, metering, stop/release, direct public fresh lookups, save prepare/abort and next accepted tick.
+
+| Actual fixed-tick trace | Original | Candidate |
+|---|---:|---:|
+| City ticks | 420 | 420 |
+| Actual city pressure scans during fixed tick | 1201 | **424** |
+| City per-tick scan histogram | 2:67, 3:349, 5:4 | 1:416, 2:4 |
+| Spawned/completed/rejected/active city | 4/0/0/4 | 4/0/0/4 |
+| Legacy ticks / pressure scans | 420/445 | 420/445 |
+| Legacy per-tick scan histogram | 1:395, 2:25 | 1:395, 2:25 |
+| Spawned/completed/rejected/active legacy | 16/3/9/13 | 16/3/9/13 |
+| Original exact city trace | `e16a697d169b6e2d49ef823a27f0c1fd598811b8e5e94eb13c0b381f69393946` | identical |
+| Original exact legacy trace | `b9b3130c008e8cdf0a7f9b545639ebe1d75d3a6172d7abb71c8993e1799bbf0b` | identical |
+
+**64.7% fewer actual city queue scans (777 eliminated)** and no legacy change. Counts exclude separate test evidence inspection itself. This reduces repeated lookup/allocation work, not actual following/collision measurements. Isolated method-only median tick wall µs city 485→460, legacy 1816→1963; noisy and not comparable to device frame time, no overall speed claim. Deterministic exact counts and trace parity justify this narrow removal independently of wall-time variance.
+
+The initial exact baseline probe emitted failure at dense legacy checkpoint preparation because the fixture incorrectly demanded success there (`a8f0763d147abbaa163c41d24ffbf04a1971e9dd16002d48a9baa17601e5d432`). Verified original and candidate both static-valid dense legacy snapshot, **physical prepare rejected**, unchanged snapshot/RNG/generation; real city snapshot static-valid and physical prepare passes, no tick/pressure scans while prepared, exact abort, next tick fresh. The final fixture explicitly requires that original distinction; no product fix to admission/restore semantics and no waived failure. Actual old transaction tests also verify successful commit, replacement, rollback and workload invariants.
+
+Baseline observation20/20, actual candidate strict **860/860**, noncanonical baseline marker rejected by official checker. Final comparison raw before `be9025ec93e67388cb353e31ca246c26932f56cad3a915845d6f407880d4b763` and after `bda259dda5e6742e11f739ae21c104aa187068a3853bc105e0d269be4a94ef8b`. Separate strict candidate raw `8fb7574b05da8341df52de8046c66c3e6518a5d4571ba9445c1ced7513df3584`, same 860 checks.
+
+### Current focused verification
+
+Clean actual imports, source preflight **451/1133/125/0 issues**, canonical inventory **290** no missing, expected exact strict marker and diagnostic-negative. Existing Python traffic spawn indentation and safety-before-append tests **2/2 PASS**. **24/24 strict focused PASS**, 23 unchanged original tests, two deterministic replay pairs identical. Raw focused report SHA256 `5f0ab6d8fd8b9d51c07a36c626cdb849dcda8d05914b159d5c60fe37e3cc688f`:
+
+| Focused fixture | Outcome | SHA256 raw |
+|---|---|---|
+| `traffic_pressure_snapshot_test.gd` | PASS | `8fb7574b05da8341df52de8046c66c3e6518a5d4571ba9445c1ced7513df3584` |
+| `traffic_perf_11e_city_admission_test.gd` | PASS | `37f564057dfe62421135751806e34a973f2cddc7e1e3fa9fbc26d30b829f4271` |
+| `traffic_spawner_test.gd` | PASS | `6389be1c32976df45636f20a7a8082353480943d9ece7e8d6d2b3512f9533282` |
+| `car_safe_05_backpressure_test.gd` | PASS | `c2697d4f55e97c4c20e763731e0530a6a2dcf1bb4d408c85125e522142125d65` |
+| `road_game_01_traffic_marshal_test.gd` | PASS | `1df3707578318bcefa12438a7c6446bf1b7f50bc44005f7a24a68fca748364f0` |
+| `traffic_fix_08_incident_detour_test.gd` | PASS | `5e6a42877de21efd0e8216f54ac3e14126d4e3280f40d5c2d29938efca3b6d67` |
+| `traffic_fix_08_central_spillback_test.gd` | PASS | `97b14580be386a245fc12f306791559fd65ec3e8bce9f96ae84848446d2d2593` |
+| `traffic_transaction_stress_test.gd` | PASS | `ab32d0c62b50d5af5eb33c3395fae8068036ef2852ad3e018b35c537566b71bf` |
+| `traffic_reconfigure_atomicity_test.gd` | PASS | `f90ab85bcde8ddd1204ce8f6c9ca5d594b4f5d9826ebc5be8c45f35f7680efbc` |
+| `vehicle_spawn_occupancy_test.gd` | PASS | `02b99f8e3e78f8fd61bf5923880f3a81a28cb7acb8903869f87bb7bbfe418598` |
+| `outer_intersection_restore_test.gd` | PASS | `204d25e7917c597d4c87222d378d5f5489a4454c94643d31edf284d97fb9805d` |
+| `city_traffic_test.gd` | PASS | `3f6b64b1bb1c542aa8508394cdce36ca196242edde0396a9ad908108aaaca2ac` |
+| `traffic_budget_test.gd` | PASS + identical replay | `67845fc8268f9dd600efc27c677a1bddf2fea7d137f90dc3d0d988508236ba22` |
+| `determinism_test.gd` | PASS + identical replay | `33f3d6f8789543c23e1b5b3416a0d3c04ae763a0e058a5fa24186eedd270ea84` |
+| `traffic_checkpoint_invariants_test.gd` | PASS | `7fd9ac8c9b00c26b27eba489d43ef08ba23980cbccf5936e077895d9faaced5b` |
+| `lane_graph_test.gd` | PASS | `bd69c07b16e6fb7658401282b53efbd6275e39be1e1681add19ac2d999ce518e` |
+| `lane_routing_test.gd` | PASS | `96a4e861c01baf6dca2ed0db3720b4bf1e79b55cb3700b458703dbc6490d63fc` |
+| `traffic_stop_line_test.gd` | PASS | `df9c08d328141293541c0a7bc01d069bd18921d70ea12d83f4b023163ca26f88` |
+| `traffic_braking_test.gd` | PASS | `f517cb756029878a13d156f325df4aa405be5a6ef1c7be863230bf50f09ba515` |
+| `world_traffic_checkpoint_test.gd` | PASS | `a4d87b7cb8b4f3ffbcae735f652ba07e56c27b218b492f1ea13816eaeb0b3709` |
+| `traffic_fix_11d_wrong_way_follower_release_test.gd` | PASS | `309c10abfd63e466e9113278209657f8221c6827a115e8317eb83fb00abbc0d4` |
+| `traffic_trf_001_service_spillback_test.gd` | PASS | `ed5232f9148a9fac5231e08f690c43fb4178bed3bbbbbbfd386ef5a61bf7e1ff` |
+| `pedestrian_sweep_query_reuse_test.gd` | PASS | `22be2f0426a69843633f2fe196d4a5952a1d1d29788289efe18c0c85991ac0b1` |
+| `civic_character_visibility_test.gd` | PASS | `6f1f6fb26dd9c6c0ef2f3a2bf540feca1e4f52579f7fdf9cecca47b15db0aad2` |
+
+Full 290-fixture inventory not executed as a full current suite. Earlier source-specific diagnostics remain immutable. CC-OPT-01–04 actual scoped source optimizations are verified; avoid speculation on future traffic route caches and static geometry. CC-OPT-05/06 actual rendered loading/shadows/profile and real 30-minute frame/CPU/GPU/memory on pinned Windows/Android remain separate; prior final rendered character screenshots and physical/human learner/accessibility/audio/owner save evidence remain open. No APK, CI, main, deploy, PC, signing or public release. **NO-GO** pending real release gates.

@@ -53,19 +53,30 @@ static func city_soft_congested(active_count: int, stopped_count: int) -> bool:
 		stopped_count * 100 >= active_count * CITY_SOFT_STOPPED_PERCENT)
 
 func city_admission_blocked() -> bool:
+	# Public callers always use a fresh observation if the priority/drain
+	# checks do not already hold admission.
+	return _city_admission_blocked_from_pressure({})
+
+func _city_admission_blocked_from_pressure(pressure: Dictionary) -> bool:
 	if not city_mode:
 		return false
 	if central_service_priority_active() or central_recovery_active():
 		return true
 	if current_tick < _city_drain_until_tick:
 		return true
-	var pressure: Dictionary = queue_pressure()
-	return city_soft_congested(int(pressure["active"]), int(pressure["stopped"]))
+	# Only the synchronous caller that just sampled the same live fleet
+	# passes a pressure observation; nothing is retained across ticks.
+	var observed: Dictionary = queue_pressure() if pressure.is_empty() else pressure
+	return city_soft_congested(int(observed["active"]), int(observed["stopped"]))
 
 func _update_city_drain() -> void:
 	if not city_mode:
 		return
-	var pressure: Dictionary = queue_pressure()
+	_update_city_drain_from_pressure(queue_pressure())
+
+func _update_city_drain_from_pressure(pressure: Dictionary) -> void:
+	if not city_mode:
+		return
 	if city_soft_congested(int(pressure["active"]), int(pressure["stopped"])):
 		_city_drain_until_tick = maxi(_city_drain_until_tick, current_tick + CITY_DRAIN_CLEAR_TICKS)
 
@@ -411,9 +422,11 @@ func advance_fixed(tick: int, delta: float) -> void:
 			vehicle.queue_free()
 	# The four-direction city needs slower demand and a drain window.
 	# A genuine physical obstruction must never be fed by fresh arrivals.
-	_update_city_drain()
+	# The fleet has finished moving and completed actors were removed.
+	# Drain updates only a deadline; no fleet mutation before admission.
 	var congestion: Dictionary = queue_pressure()
-	if bool(congestion["congested"]) or city_admission_blocked():
+	_update_city_drain_from_pressure(congestion)
+	if bool(congestion["congested"]) or _city_admission_blocked_from_pressure(congestion):
 		_spawn_backpressure_ticks += 1
 	else:
 		var interval: int = maxi(spawn_interval_ticks, CITY_SPAWN_PERIOD_TICKS) if city_mode else spawn_interval_ticks
@@ -622,7 +635,10 @@ func _choose_city_turn(incoming_id: int, choices: Array[int]) -> int:
 func try_spawn() -> bool:
 	# Callers outside advance_fixed() must obey the same congestion rule.
 	# No RNG draws or rejection counters change for deferred arrivals.
-	if marshal_metering_active() or bool(queue_pressure()["congested"]) or city_admission_blocked():
+	if marshal_metering_active():
+		return false
+	var pressure: Dictionary = queue_pressure()
+	if bool(pressure["congested"]) or _city_admission_blocked_from_pressure(pressure):
 		return false
 	if road_graph == null or active_vehicles.size() >= mini(maximum_active, work_budget.maximum_agents):
 		return false
