@@ -46,6 +46,9 @@ const SIDESTEP_DISTANCE: float = 1.4
 const SIDESTEP_SPEED: float = 1.5
 var _sidestep_offsets: Array[float] = []
 var _blocked_frames: Array[int] = []
+# Each sweep is synchronous on this manager's physics world. Reuse only the
+# query container, never an intersection result or a candidate decision.
+var _sweep_query := PhysicsShapeQueryParameters3D.new()
 
 ## PERF-01: opt-in local profiling; false in all normal gameplay scenes.
 ## Measurements are microseconds per complete pedestrian physics update.
@@ -691,21 +694,26 @@ func _swept_path_blocked(index: int, from_position: Vector3, to_position: Vector
     var collider: CollisionShape3D = walker.get_node("BodyCollision") as CollisionShape3D
     if collider.shape == null:
         return true
-    var query := PhysicsShapeQueryParameters3D.new()
+    var query := _sweep_query
+    # Overwrite walker-specific shape, self RID and all query policy on
+    # every call (including recovery/restore or a different walker).
     query.shape = collider.shape
     query.collision_mask = 1 | 4 | 32 # Solid city/vehicles/parked bikes; people use personal-space rules.
     query.exclude = [walker.get_rid()]
     query.margin = 0.015
     var distance: float = (to_position - from_position).length()
     var samples: int = 1 if wraps else maxi(1, int(ceil(distance / 0.2)))
+    var space := get_world_3d().direct_space_state
+    var walker_basis := walker.global_transform.basis
     for sample in range(1, samples + 1):
         var fraction: float = float(sample) / float(samples)
         var trial: Vector3 = to_position if wraps else from_position.lerp(to_position, fraction)
+        var world_trial: Vector3 = to_global(trial)
         query.transform = Transform3D(
-            walker.global_transform.basis,
-            to_global(trial) + Vector3.UP * collider.position.y
+            walker_basis,
+            world_trial + Vector3.UP * collider.position.y
         )
-        var contacts: Array[Dictionary] = get_world_3d().direct_space_state.intersect_shape(query, 16)
+        var contacts: Array[Dictionary] = space.intersect_shape(query, 16)
         for hit in contacts:
             var obstacle := hit.get("collider") as CollisionObject3D
             if obstacle == null:
@@ -718,7 +726,7 @@ func _swept_path_blocked(index: int, from_position: Vector3, to_position: Vector
             if obstacle_shape != null and obstacle_shape.shape is BoxShape3D:
                 var box: BoxShape3D = obstacle_shape.shape as BoxShape3D
                 var floor_top: float = obstacle_shape.global_position.y + box.size.y * 0.5
-                if floor_top <= to_global(trial).y + 0.04:
+                if floor_top <= world_trial.y + 0.04:
                     continue
             return true
     return false

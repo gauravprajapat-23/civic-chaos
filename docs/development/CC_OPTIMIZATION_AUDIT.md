@@ -9,7 +9,7 @@
 | CC-OPT-01 (P1) | `scripts/rendering/low_poly_character.gd`: every rig created a separate BoxMesh per visual part; actual default Main **16 rigs, 384 parts, 384 mesh resource IDs, just 17 distinct authored box geometries**. | VERIFIED: weak, bounded (32 keys) exact-size geometry reuse. Preserve unique actor nodes, own palette/material and animation pivots, exact meshes/AABBs/paint and collision. |
 | CC-OPT-02 (P2) | `scripts/rendering/graphics_lod.gd` updated every quarter-second: all 18 actual registered city shells have no proxy; each did an unused distance/quality computation, redundant visible writes and a new retained-array copy. | VERIFIED: essential shell unconditional visibility, sample camera/quality only for actual high/low pairs, rebuild array only on actual invalid high entries, restore externally hidden shell; preserve exact threshold and far proxy behavior. |
 | CC-OPT-03 (P1 follow-up candidate) | `traffic_spawner.gd:advance_fixed` freezes real observations for each live car, nearest lead scans entire road-user set; `vehicle_agent.gd:_sample_route_pose/_sample_route_offset` repeatedly computes lengths and centerline samples; `lane_data.gd:length_m` iterates mutable centerline. | OPEN for a **measured** traffic/route-specific pass. No stale observation, skip collision/sensor, or change merge order/ID ties/signal contract. Any length cache must handle assignment, alias mutation, geometry revision, old save chainage and route changes. Test exact seeded routes, lane geometry mutations, physical obstacles, transactions and restored fleet; compare actual calls/cost before adopting. |
-| CC-OPT-04 (P1 safety-critical follow-up) | `district_pedestrians.gd:_swept_path_blocked` allocates live shape queries and samples physical city/car/parked bike layers each step; 8 authoritative walkers own reservations and collision. | OPEN pending isolated measurement. Query resource reuse may be feasible with exact fresh exclusion/mask/shape transforms, but don't thin pedestrians or reduce actual sweep/reservation/checkpoint safety. Need real parked bike/player/car crossings, same paths/reservation/receipt and no blocked restore regressions. |
+| CC-OPT-04 (P1 safety-critical follow-up) | `district_pedestrians.gd:_swept_path_blocked` allocates live shape queries and samples physical city/car/parked bike layers each step; 8 authoritative walkers own reservations and collision. | VERIFIED host: one manager-owned query, exact per-call shape/RID/mask/margin and all original samples/hits, 1063/1063 direct parity, original physical and checkpoint tests; pinned/device performance remains OPEN. See follow-up below. |
 | CC-OPT-05 (P2 renderer) | `city_ambient_crowd.gd` already uses six MultiMesh batches per selected zone and existing quality budgets; all eight physical walkers, five new venue residents and active fair queue actors separate. Existing graphics light budget; static procedural-world builders create many mesh/material resources. | OPEN pending actual GL/device profiling of generated geometry, draws, shadows and loading. No fewer real or ambient residents, no disappearance of service staff or reduction of authored detail. Audit immutable asset/material reuse only with exact bounds/appearance/collider parity and rendered proof. |
 | CC-OPT-06 (P2 real experience) | `main.gd:_process` already throttles guide/HUD/dispatch refresh 0.5s; `street_furniture.gd:_process` only changes lamps after signal aspect transition. Prior fixed-host profile had noisy frame timings. | OPEN profile first. Only optimize proven redundant update/geometry loading, not polling frequency/state freshness by assumption. Real quiet/crowded 30-minute CPU/GPU, memory and frame pacing, actual input, visual/learner acceptance on target devices. |
 
@@ -71,3 +71,64 @@ godot --headless --path "$isolatedProject" --fixed-fps 60 --script res://tests/o
 godot --headless --path "$isolatedProject" --fixed-fps 60 --script res://tests/optimization_resource_parity_test.gd -- --benchmark-lod
 ```
 At exact unoptimized base, the same diagnostic fixture copied only for analysis uses `--observe-baseline` to census baseline without marking it optimized. Keep actual result counts and hashes separate.
+
+
+## CC-OPT-04 actual physical sweep optimization — second cloud batch
+
+**Exact base** `d79c242ac4d3bfe5bd757fc2610a6e1d59f0c165`, tree `a59883d82e9a421ffacb70d40a606f800a56f6da`; 615/615 relevant verified source/test/asset blobs before separate clean imports, manifest SHA256 `e74e51d96cae34cbd7f509a1c468157b2da38d548cb1fa52009800b57b4ca42a`. Candidate modifies only `scripts/npc/district_pedestrians.gd` (base blob0706eb76fd84ff85fc0b91612aaf1dbb163eb9f4 → actual candidate8dae14fd70ea019788ffd74f3e6d77c539a37750) plus new exact fixture and UID. Nine generated 4.8 import descriptors not committed. Cloud-only Godot4.8 official6b1d9928d; no Windows/device used.
+
+### What changed and what did not
+
+Before, each valid invocation of `_swept_path_blocked` allocated a new PhysicsShapeQueryParameters3D container, looked up the same walker basis and world direct-space state for every sample, and transformed the same trial into global space again inside floor-hit checks. This is called by routine help, overlap recovery, normal movement, and restore (all actual physics authority). It is synchronous; no await/callback or query result persists.
+
+After, reuse one manager-owned query object, refreshing its **actual current collider shape, self RID exclusion, exact layer mask 1|4|32, margin .015, and transform** on every valid call and every original sample. A missing collider shape still fails closed before any query. Cache only the query container, never physical hit/actor/path/clearance data or decisions. Hoist basis and world-state handle for this synchronous call, and compute the same world trial once per sample. Keep original .2m sample spacing, wrapping behavior, max16 physical hits, original floor top tolerance, layer4/32 solid results, route, player/people clearance, checkpoint and traffic/reservation policy. No more/fewer pedestrians, no changes to visual model, animation, collision shape, safety masks, traffic signals, input, saves, rewards or gameplay.
+
+### Exact direct actual physics parity
+
+New `tests/pedestrian_sweep_query_reuse_test.gd` independently copies the **original method in test only**, compares both against the same actual Main physics state (eight authoritative walkers) plus explicitly synthetic local obstacles. 128 cases/pass ×3 alternating order = **384** parity evaluations; **96 blocked, 288 clear** in both old/new. Cases include real current walker location, zero-length and very short movement, multi-sample/wrap, layer1 solid, layer4 vehicle, layer32 parked motorcycle, layer16 interaction, layer8 person ignored here (original separate people policy unchanged), and a second walker with a different temporary test-only capsule; missing/restore shape fails closed/resets actual query and no stale RID leaks. Candidate verifies same manager query instance, exact actual shape, self exclusion, mask and margin on every case; original reference always creates a fresh query. Original test suites also verify real bike/car/walker collisions, crossing/reservations, current checkpoint transaction rollback and continued learning.
+
+| Direct actual test | Baseline observation | Candidate strict |
+|---|---:|---:|
+| Explicit checks | 677/677 | **1063/1063** |
+| Physical sweep outcomes | 384 | 384 exact |
+| Blocked/clear | 96/288 | 96/288 |
+| Container allocations across these 384 valid production calls by source and verified candidate identity | 384 | 1 per manager |
+| Optional timed method workload (5 batches ×1024 same cases) | checksum1280 | checksum1280 |
+
+Baseline observation emits noncanonical `CIVIC_SWEEP_BASELINE_OBSERVATION` (strict checker rejects); candidate original canonical `CIVIC_CHAOS_PEDESTRIAN_SWEEP_QUERY_REUSE_PASS checks=1063 failures=0`. Real measured source method wall µs per1024 calls (isolated sequential engine timing slot, same synthetic setup):
+- before `[22398,21247,16758,25534,16099]`, median21247;
+- after `[14559,11742,26182,28174,15958]`, median15958;
+- about 25% lower median in this run, samples overlap and shared-host noise prevents general performance claims; deterministic elimination of one container allocation per valid call after manager creation is the primary evidence. All original intersection queries still execute. No FPS, GPU or physical Android/Windows speed claim.
+
+Raw baseline benchmark SHA256 `48f58cf850ea19e9e5334bf2624743ae0043e85028a0066d9552456ac2940573`; candidate `9da0ed3a725e8eb11c418485d513723c02d31f975349eb0c6dbcfc235add0c89`. Separate strict final fixture raw hash `22be2f0426a69843633f2fe196d4a5952a1d1d29788289efe18c0c85991ac0b1`, same 1063 checks.
+
+Source preflight **450/1132/125/0 issues**, clean actual imports, canonical current test inventory **289**, no missing, strict baseline observation rejection confirmed. Focused result: **18/18 strict PASS**, 0 failures/timeouts; 17 original fixtures unchanged. Raw report SHA256 `0c9a16d40e5aad3574b56cf5f9c4384dda1beba7a67ecb92897d7f40e2c055a4`.
+
+| Focused fixture | Canonical result | Raw SHA256 |
+|---|---|---|
+| `pedestrian_sweep_query_reuse_test.gd` | PASS | `22be2f0426a69843633f2fe196d4a5952a1d1d29788289efe18c0c85991ac0b1` |
+| `pedestrian_collision_test.gd` | PASS | `aaf810c8ec547745e816da2956201a4b269df142abed1eed1174af427d3bc032` |
+| `pedestrian_crossing_recovery_test.gd` | PASS | `89be284c5abf18ded2842c41976ca899bf0edf40540c457f9073e70242378e39` |
+| `pedestrian_crowd_avoidance_test.gd` | PASS | `12ada2b763cc27ef3dc0d912fffa1cdaa2847d1d215357e093f60e2b20163cc8` |
+| `pedestrian_navigation_test.gd` | PASS | `b83c76a953284e43827a9a15317a2f0f48adddf87f13628119fedd1e8723fda9` |
+| `pedestrian_spawn_separation_test.gd` | PASS | `45785b6ce6399cfef0cc3923be7726a7b526a26c56275a08daac6202d5fb92cd` |
+| `player_pedestrian_contact_test.gd` | PASS | `870d6f2007a9ebf76a17d638be541174ec29a62ff57606ab853bd786eacfe21d` |
+| `vehicle_pedestrian_recovery_test.gd` | PASS | `cdf32e082398b004b6ae49c3381e33e434fa55214a5f280179d64f85f211e813` |
+| `parked_bike_analog_test.gd` | PASS | `3dc97b8e1fd12e77538d6d5ae52c983340d0bce839e80a0a1f46efd279b9fff4` |
+| `world_pedestrian_checkpoint_test.gd` | PASS | `30e2638b41f24399855c06196ec3bdffc2a12b2b534dff09e72cecad37963184` |
+| `world_transaction_rollback_test.gd` | PASS | `5135984600e7789605619930de8aa06b833821cc39507a3e0da95a2718dbdf64` |
+| `checkpoint_transaction_test.gd` | PASS | `faf6a1ba529b5f444571b8a4162093a2a108d3d9c6b502d08a481048ef97b4c0` |
+| `free_roam_npc_reactions_test.gd` | PASS | `057accf3d26c1cb4ffadd30cb993cda3c804f0f01a566dfe7b51e6686133239b` |
+| `riverfront_right_of_way_test.gd` | PASS | `03138943ec76d98e28b97e7ba57b4ded4726beaf5338d50b5957a9fdb91a8926` |
+| `edu_m1_pedestrian_crossing_test.gd` | PASS | `1e78f4bac225b5943fde066f52a05e5d4f50342eb8cd131601c24d517b2c959e` |
+| `p1_switch_house_route_continue_test.gd` | PASS | `dbbb99aab368581f3660262af1848f1ca9e849b78ab6fb3d409b996cdaa9eaba` |
+| `optimization_resource_parity_test.gd` | PASS | `cdabbbef7c3f8e85bf0950e766fabea970e3df88f825091f99536f5a8e008b14` |
+| `civic_character_visibility_test.gd` | PASS | `6f1f6fb26dd9c6c0ef2f3a2bf540feca1e4f52579f7fdf9cecca47b15db0aad2` |
+
+**Remaining:** CC-OPT-03 actual traffic route/sensor candidate must measure real fleet workload and prove mutation/snapshot/ID tie parity, not speculative geometry cache. CC-OPT-05/06 actual rendering/loading/device profiling separate. Earlier CC-OPT-01/02 resident count and geometry parity, and original a6a9 pinned/rendered evidence retained separately. Full current 289 not executed; still no current rendered char pixel capture or physical device/human visual/learner/performance/release claim. No APK, CI, main, deploy, signing or user computer. **NO-GO** for public release.
+
+Reproduce in exact isolated profile: original `--observe-baseline --benchmark-sweep` diagnostic only; candidate
+```bash
+godot --headless --path "$isolatedProject" --fixed-fps 60 --script res://tests/pedestrian_sweep_query_reuse_test.gd
+godot --headless --path "$isolatedProject" --fixed-fps 60 --script res://tests/pedestrian_sweep_query_reuse_test.gd -- --benchmark-sweep
+```
