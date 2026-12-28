@@ -37,28 +37,43 @@ func _process(delta: float) -> void:
 func update_lod() -> void:
     if camera == null or not is_instance_valid(camera):
         return
-    var kept: Array[Dictionary] = []
+    var needs_cleanup: bool = false
+    # Only a real high/low pair needs a distance computation. Main currently
+    # registers essential building shells without replacements.
+    var camera_sampled: bool = false
+    var camera_position := Vector3.ZERO
+    var switch_distance: float = 0.0
     for entry in tracked:
-        var high: MeshInstance3D = entry["high"]
-        var low: MeshInstance3D = entry["low"]
-        if not is_instance_valid(high):
+        if not is_instance_valid(entry["high"]):
+            needs_cleanup = true
             continue
-        var distance: float = camera.global_position.distance_to(high.global_position)
-        var scale: float = 0.65 if quality == Quality.LOW else 1.5 if quality == Quality.HIGH else 1.0
-        var switch_distance: float = near_distance * scale
-        if low != null and is_instance_valid(low) and low != high:
+        var high: MeshInstance3D = entry["high"]
+        if is_instance_valid(entry["low"]) and entry["low"] != high:
+            var low: MeshInstance3D = entry["low"]
             # Beyond the near LOD range, a low-cost proxy stays visible at
             # *any* distance. The far budget must not remove entire buildings.
-            var show_high: bool = distance <= switch_distance
+            if not camera_sampled:
+                camera_position = camera.global_position
+                var scale: float = 0.65 if quality == Quality.LOW else 1.5 if quality == Quality.HIGH else 1.0
+                switch_distance = near_distance * scale
+                camera_sampled = true
+            var show_high: bool = camera_position.distance_to(high.global_position) <= switch_distance
             high.visible = show_high
             low.visible = not show_high
         else:
-            # A mesh without a real lower-detail replacement is essential.
-            # Hiding it at the far cutoff made building shells disappear while
-            # their untracked windows and trims remained in the scene.
-            high.visible = true
-        kept.append(entry)
-    tracked = kept
+            # An essential mesh is never culled. Avoid redundant writes for
+            # already-visible shells while still restoring externally hidden
+            # ones exactly as before.
+            if not high.visible:
+                high.show()
+    # Most updates have no freed entries; don't allocate/copy the tracking
+    # array each interval. Preserve original order when cleanup is required.
+    if needs_cleanup:
+        var kept: Array[Dictionary] = []
+        for entry in tracked:
+            if is_instance_valid(entry["high"]):
+                kept.append(entry)
+        tracked = kept
 
 func apply_light_budget(root_node: Node) -> void:
     var lights: Array[Light3D] = []

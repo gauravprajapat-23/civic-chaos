@@ -7,6 +7,23 @@ extends RefCounted
 ## Convert the original 2.04-unit rig into a 1.75 m adult, about the foot pivot.
 const RESIDENT_SCALE := 0.87
 const SHOE_SOLE_Y := 0.025
+# Only shared immutable geometry. Every visual node, animation pivot and
+# outfit material remains actor-local. Weak refs do not retain meshes after
+# a scene is freed; the bound also protects future custom authored shapes.
+const MAX_CACHED_BOX_SHAPES := 32
+static var _box_shapes: Dictionary = {}
+
+static func _resident_box_mesh(size: Vector3) -> BoxMesh:
+    var previous: WeakRef = _box_shapes.get(size) as WeakRef
+    if previous != null:
+        var live_mesh := previous.get_ref() as BoxMesh
+        if live_mesh != null:
+            return live_mesh
+    var box := BoxMesh.new()
+    box.size = size
+    if _box_shapes.has(size) or _box_shapes.size() < MAX_CACHED_BOX_SHAPES:
+        _box_shapes[size] = weakref(box)
+    return box
 
 static func _mat(color: Color) -> StandardMaterial3D:
     var material := StandardMaterial3D.new()
@@ -19,9 +36,7 @@ static func _box(parent: Node3D, name: String, at: Vector3, size: Vector3,
     var visual := MeshInstance3D.new()
     visual.name = name
     visual.position = at
-    var box := BoxMesh.new()
-    box.size = size
-    visual.mesh = box
+    visual.mesh = _resident_box_mesh(size)
     visual.material_override = material
     parent.add_child(visual)
     return visual
